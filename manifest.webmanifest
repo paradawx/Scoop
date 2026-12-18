@@ -1,0 +1,63 @@
+{
+  "id": "./",
+  "name": "Scoop - Commander Stats",
+  "short_name": "Scoop",
+  "description": "Life counter, commander damage tracker and win stats for your Magic: The Gathering Commander pod.",
+  "lang": "en",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#fff4c4",
+  "theme_color": "#fff4c4",
+  "categories": [
+    "utilities",
+    "games"
+  ],
+  "icons": [
+    {
+      "src": "icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-maskable-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "screenshots": [
+    {
+      "src": "screenshots/1-setup.png",
+      "sizes": "2160x1080",
+      "type": "image/png",
+      "form_factor": "wide"
+    },
+    {
+      "src": "screenshots/2-game.png",
+      "sizes": "2160x1080",
+      "type": "image/png",
+      "form_factor": "wide"
+    },
+    {
+      "src": "screenshots/3-commander-damage.png",
+      "sizes": "2160x1080",
+      "type": "image/png",
+      "form_factor": "wide"
+    }
+  ]
+}
