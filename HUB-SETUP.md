@@ -1,5 +1,7 @@
 # Turning on shared stats
 
+This copy is already connected, to the Firebase project `scoop-stats`. The steps below are for starting over with another project.
+
 Shared stats use a free Firebase database (Cloud Firestore, Spark plan, no card needed). The free plan
 allows 50,000 reads and 20,000 writes a day. Phones download only what changed, so a play group stays far below that.
 
