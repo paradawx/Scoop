@@ -1,5 +1,5 @@
 /* Scoop service worker: cache the whole app so it works offline. Change the cache name whenever any listed file changes, hub-config.js included, or phones keep the old one. */
-var CACHE = 'scoop-hub-4';
+var CACHE = 'scoop-hub-5';
 var URLS = [
   "./",
   "commanders.json",
@@ -33,12 +33,22 @@ var URLS = [
 ];
 
 self.addEventListener('install', function (e) {
-  e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(URLS); }).then(function () { return self.skipWaiting(); }));
+  e.waitUntil(caches.open(CACHE).then(function (c) { 
+    /* 'reload' skips the browser's own cache, which can hand back the previous version for a few minutes */
+    return c.addAll(URLS.map(function (u) { return new Request(u, { cache: 'reload' }); }));
+  }).then(function () { return self.skipWaiting(); }));
 });
 self.addEventListener('activate', function (e) {
+  var updated = false;
   e.waitUntil(caches.keys().then(function (keys) {
-    return Promise.all(keys.filter(function (k) { return k.indexOf('scoop-') === 0 && k !== CACHE; }).map(function (k) { return caches.delete(k); }));
-  }).then(function () { return self.clients.claim(); }));
+    return Promise.all(keys.filter(function (k) { return k.indexOf('scoop-') === 0 && k !== CACHE; }).map(function (k) { updated = true; return caches.delete(k); }));
+  }).then(function () { return self.clients.claim(); }).then(function () {
+    /* Anything already open is still the old version: reload it. A game in progress is saved and comes back. */
+    if (!updated) return;
+    return self.clients.matchAll({ type: 'window' }).then(function (list) {
+      list.forEach(function (c) { if (c.navigate) c.navigate(c.url).catch(function () { /* it updates on the next open */ }); });
+    });
+  }));
 });
 self.addEventListener('fetch', function (e) {
   var req = e.request;
