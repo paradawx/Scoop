@@ -1272,7 +1272,7 @@ html:has(#view-play:not([hidden])) .app-head { display: none; }
     renamePlayer: function (id, name) {
       var p = App.player(id); name = String(name || '').trim();
       if (!p || !name) return;
-      p.name = name; saveRoster();
+      p.name = name; tidy(); saveRoster();
     },
     removePlayer: function (id) {
       App.data.players = App.data.players.filter(function (p) { return p.id !== id; });
@@ -1292,12 +1292,14 @@ html:has(#view-play:not([hidden])) .app-head { display: none; }
         createdAt: Date.now()
       };
       App.data.decks.push(d);
+      var ids = tidy();
       saveRoster();
-      return d;
+      return App.deck((ids && ids[d.id]) || d.id);      // the deck they already had, if this was a repeat
     },
     updateDeck: function (id, patch) {
       var d = App.deck(id); if (!d) return;
       Object.keys(patch || {}).forEach(function (k) { if (k !== 'id') d[k] = patch[k]; });
+      tidy();
       saveRoster();
     },
     removeDeck: function (id) {
@@ -1312,6 +1314,7 @@ html:has(#view-play:not([hidden])) .app-head { display: none; }
       if (!game.id) game.id = uid();
       if (!game.at) game.at = Date.now();
       App.data.games.push(game);
+      tidy();
       lsSet(KEYS.games, App.data.games);
       cloudPutGame(game);
       App.emit('change', { kind: 'games' });
@@ -1499,6 +1502,23 @@ html:has(#view-play:not([hidden])) .app-head { display: none; }
   }
 
   /* ---------- shared stats hub (hub.js): one store for every phone ---------- */
+  /* fold repeated players and decks into one; returns replaced deck id -> kept deck id */
+  function tidy() {
+    if (!window.ScoopHub || (window.claude && window.claude.use)) return null;
+    var r = window.ScoopHub.dedupe(App.data);
+    if (!r.changed) return null;
+    App.data.players.forEach(function (p) { if (r.playerIds[p.id]) hubRemoved('player', p.id); });
+    App.data.decks.forEach(function (d) { if (r.deckIds[d.id]) hubRemoved('deck', d.id); });
+    App.data.players = r.players; App.data.decks = r.decks; App.data.games = r.games;
+    lsSet(KEYS.roster, { players: r.players, decks: r.decks });
+    lsSet(KEYS.games, r.games);
+    remapped(r.playerIds, r.deckIds);
+    return r.deckIds;
+  }
+  function remapped(players, decks) {
+    if (App.session) { window.ScoopHub.remapSeats(App.session.seats, players, decks); App.saveSession(); }
+    App.emit('remap', { players: players, decks: decks });
+  }
   function hubRemoved(kind, id) { if (App.hub) App.hub.removed(kind, id); }
   function initHub() {
     var SH = window.ScoopHub;
@@ -1510,11 +1530,10 @@ html:has(#view-play:not([hidden])) .app-head { display: none; }
         App.data.players = d.players; App.data.decks = d.decks; App.data.games = d.games;
         lsSet(KEYS.roster, { players: d.players, decks: d.decks });
         lsSet(KEYS.games, d.games);
+        tidy();
         App.emit('change', { kind: 'all', remote: true });
       },
-      onRemap: function (players, decks) {
-        if (App.session) { window.ScoopHub.remapSeats(App.session.seats, players, decks); App.saveSession(); }
-      },
+      onRemap: remapped,
       onStatus: function (hub) {
         setStorage(hub.connected() ? 'cloud' : 'device');
         App.emit('hub', hub.status);
@@ -1795,6 +1814,8 @@ html:has(#view-play:not([hidden])) .app-head { display: none; }
     }
 
     App.on('session', render);
+    /* a player or deck chosen for a seat turned out to be a repeat: keep the seat on the one that stayed */
+    App.on('remap', function (m) { if (setup) window.ScoopHub.remapSeats(setup.seats, m.players, m.decks); });
     App.on('change', render);
     root.addEventListener('focusout', function () {
       if (deferred) { deferred = false; setTimeout(render, 300); }
@@ -1942,7 +1963,12 @@ html:has(#view-play:not([hidden])) .app-head { display: none; }
           h('button.btn.btn-primary', { type: 'button', onclick: function () { sheet.close(); } }, 'Done')));
       }
 
-      sheet = App.ui.openSheet({ title: 'Seat ' + (i + 1), content: body });
+      /* players and decks added on other phones show up while this is open, unless someone is typing */
+      var off = App.on('change', function (e) {
+        var a = document.activeElement;
+        if (e && e.remote && !(a && body.contains(a) && a.tagName === 'INPUT' && a.value)) build();
+      });
+      sheet = App.ui.openSheet({ title: 'Seat ' + (i + 1), content: body, onClose: function () { off(); } });
       build();
     }
 
@@ -3182,7 +3208,17 @@ html:has(#view-play:not([hidden])) .app-head { display: none; }
     function save() {
       var n = name.value.trim();
       if (!n) { name.focus(); return; }
-      App.renamePlayer(id, n); App.ui.toast('Player renamed'); s.close();
+      var twin = App.data.players.find(function (q) { return q.id !== id && q.name.trim().toLowerCase() === n.toLowerCase(); });
+      if (!twin) { App.renamePlayer(id, n); App.ui.toast('Player renamed'); s.close(); return; }
+      var both = App.data.games.some(function (g) {
+        return [id, twin.id].every(function (x) { return g.seats.some(function (t) { return t.playerId === x; }); });
+      });
+      if (both) { App.ui.toast(p.name + ' and ' + twin.name + ' have played in the same game, so they cannot be merged.'); return; }
+      App.ui.confirm({
+        title: 'Merge with ' + twin.name + '?',
+        body: 'There is already a player called ' + twin.name + '. Their games and decks will be combined' + (App.hub ? ' on every phone' : '') + '. This cannot be undone.',
+        okLabel: 'Merge players'
+      }).then(function (ok) { if (!ok) return; App.renamePlayer(id, n); App.ui.toast('Players merged'); s.close(); });
     }
     submitOnEnter(name, save);
     var played = decksOfPlayer(id), owned = ownedDecks(id);

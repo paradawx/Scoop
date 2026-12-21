@@ -78,6 +78,65 @@
     });
     return out;
   }
+  /* Two phones can add the same person or deck before they hear from each other, so tidy up after every
+   * change. Same name = same player. Same name and owner, with no clash of commander = same deck. The oldest
+   * one is kept, so every phone reaches the same answer, and it remembers the ids it replaced (`aka`): a game
+   * finished offline with an old id still lands on the right player. Never changes `data`; returns
+   * { changed, players, decks, games, playerIds, deckIds } where the last two map replaced id -> kept id. */
+  function dedupe(data) {
+    var games = data.games, changed = false;
+    function together(a, b) {
+      return games.some(function (g) {
+        var x = false, y = false;
+        g.seats.forEach(function (s) { if (s.playerId === a) x = true; if (s.playerId === b) y = true; });
+        return x && y;
+      });
+    }
+    function fold(list, same, fill) {
+      var map = {}, kept = [];
+      list.slice().sort(function (a, b) { return (a.createdAt || 0) - (b.createdAt || 0) || (a.id < b.id ? -1 : 1); }).forEach(function (x) {
+        var i = kept.findIndex(function (k) { return (k.aka || []).indexOf(x.id) >= 0 || (x.aka || []).indexOf(k.id) >= 0 || same(k, x); });
+        if (i < 0) { kept.push(x); return; }
+        var k = JSON.parse(JSON.stringify(kept[i]));
+        if (fill) fill(k, x);
+        var aka = {};
+        (k.aka || []).concat(x.aka || [], x.id).forEach(function (id) { if (id !== k.id) aka[id] = 1; });
+        k.aka = Object.keys(aka).sort();
+        kept[i] = k; map[x.id] = k.id; changed = true;
+      });
+      kept.forEach(function (k) { (k.aka || []).forEach(function (id) { map[id] = k.id; }); });
+      var byId = {}; kept.forEach(function (k) { byId[k.id] = k; });
+      return { map: map, byId: byId, list: list.filter(function (x) { return byId[x.id]; }).map(function (x) { return byId[x.id]; }) };
+    }
+    var P = fold(data.players, function (k, x) { return lc(k.name) === lc(x.name) && !together(k.id, x.id); });
+    var decks = data.decks.map(function (d) {
+      if (!d.ownerId || !P.map[d.ownerId]) return d;
+      changed = true; d = JSON.parse(JSON.stringify(d)); d.ownerId = P.map[d.ownerId]; return d;
+    });
+    var D = fold(decks, function (k, x) {
+      return lc(k.name) === lc(x.name) && (k.ownerId || null) === (x.ownerId || null) &&
+        (!lc(k.commander) || !lc(x.commander) || lc(k.commander) === lc(x.commander));
+    }, function (k, x) {
+      if (!lc(k.commander) && lc(x.commander)) { k.commander = x.commander; k.colors = x.colors; }
+      if (!k.notes && x.notes) k.notes = x.notes;
+    });
+    var byName = {};
+    P.list.forEach(function (p) { byName[lc(p.name)] = p.id; });
+    var newGames = games.map(function (g) {
+      var copy = null;
+      g.seats.forEach(function (s, i) {
+        /* replaced id, or a guest typed in by name who is on the roster */
+        var pid = P.map[s.playerId] || (!P.byId[s.playerId] && byName[lc(s.name)]) || s.playerId, did = D.map[s.deckId] || s.deckId;
+        if (pid !== s.playerId && (copy || g).seats.some(function (o, j) { return j !== i && o.playerId === pid; })) pid = s.playerId;
+        if (pid === s.playerId && did === s.deckId) return;
+        copy = copy || JSON.parse(JSON.stringify(g));
+        copy.seats[i].playerId = pid; copy.seats[i].deckId = did; changed = true;
+      });
+      return copy || g;
+    });
+    return { changed: changed, players: P.list, decks: D.list, games: newGames, playerIds: P.map, deckIds: D.map };
+  }
+
   function remapSeats(seats, pmap, dmap) {
     (seats || []).forEach(function (s) {
       if (s.playerId && pmap[s.playerId]) s.playerId = pmap[s.playerId];
@@ -330,5 +389,5 @@
     return { games: games, decks: decks, players: d.players.filter(function (p) { return real[p.id] || !sample[p.id]; }) };
   }
 
-  window.ScoopHub = { Hub: Hub, configured: configured, reconcile: reconcile, remapSeats: remapSeats };
+  window.ScoopHub = { Hub: Hub, configured: configured, reconcile: reconcile, dedupe: dedupe, remapSeats: remapSeats };
 })();

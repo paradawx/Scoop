@@ -22,6 +22,8 @@ the games it already has, matches players and decks with the same name, then sta
 ## Good to know
 
 - The stats are public. Anyone with the app or the site can read, add and delete games. Export a backup now and then.
+- Repeats are merged on their own: players with the same name, and decks with the same name and owner (unless their
+  commanders differ). Renaming a player to a name already in use offers to merge the two.
 - To start again with empty stats, put a new 24-character code (a-z, 0-9) in `group`. Phones then upload what they hold into it.
 - Deleting a game leaves an empty marker in the database so the deletion reaches every phone.
 - The copy of Scoop on claude.ai keeps its own separate data. Move it with **Export data** there and **Import data** here.

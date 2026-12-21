@@ -8,7 +8,8 @@
   var EXIT_NAMES = { life: 'Life hit zero', cmdr: 'Commander damage', poison: 'Poison', other: 'Conceded or other' };
   var EMPTY = { players: [], decks: [], games: [] };
 
-  var data = readJson(DATA_KEY) || EMPTY, sample = false, hub = null;
+  var raw = readJson(DATA_KEY) || EMPTY;              // exactly what the server sent
+  var data = SH.dedupe(raw), sample = false, hub = null;
   var filter = { range: 'all', size: 'any' };
   var sorts = { players: ['rate', -1], decks: ['rate', -1] };
   var gamesShown = 50;
@@ -392,16 +393,17 @@
     return out;
   }
   function enterSample() { sample = true; data = makeSample(); history.replaceState(null, '', '#/'); }
-  function leaveSample() { sample = false; data = readJson(DATA_KEY) || EMPTY; location.hash = '#/'; render(); status(); }
+  function leaveSample() { sample = false; data = SH.dedupe(raw); location.hash = '#/'; render(); status(); }
 
   /* ---------- start ---------- */
   function takeHash() { if (/^#\/?sample$/.test(location.hash)) enterSample(); }
   hub = new SH.Hub({
     key: HUB_KEY, readOnly: true,
-    read: function () { return sample ? readJson(DATA_KEY) || EMPTY : data; },
+    read: function () { return raw; },
     write: function (d) {
       try { localStorage.setItem(DATA_KEY, JSON.stringify(d)); } catch (e) { /* storage unavailable */ }
-      if (!sample) { data = d; render(); }
+      raw = d;
+      if (!sample) { data = SH.dedupe(raw); render(); }
     },
     onStatus: function () { status(); if (!sample && !hub.connected()) render(); }
   });
