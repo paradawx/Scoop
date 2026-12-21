@@ -124,7 +124,8 @@
     var d = a.wins - a.expected;
     return Math.abs(d) < 0.05 ? 'even' : (d > 0 ? '+' : '\u2212') + Math.abs(d).toFixed(1);
   }
-  function table(name, cols, rows) {
+  /* groupOf(row) gives a section name; sections go by name, '' last, and the chosen sort applies inside each */
+  function table(name, cols, rows, groupOf) {
     var st = sorts[name], col = cols.find(function (c) { return c.key === st[0]; }) || cols[0];
     rows = rows.slice().sort(function (a, b) {
       var few = name === 'players' || name === 'decks' ? (b.games >= C.MIN_GAMES) - (a.games >= C.MIN_GAMES) : 0;
@@ -138,7 +139,18 @@
         return h('th' + (c.num ? '.n' : ''), { scope: 'col', 'aria-sort': on ? (st[1] < 0 ? 'descending' : 'ascending') : 'none' },
           h('button', { type: 'button', onclick: function () { sorts[name] = [c.key, on ? -st[1] : c.num ? -1 : 1]; render(); } }, c.label, on ? (st[1] < 0 ? ' \u25BE' : ' \u25B4') : ''));
       }))),
-      h('tbody', {}, rows.map(function (r) { return h('tr', {}, cols.map(function (c) { return h('td' + (c.num ? '.n' : ''), {}, c.cell(r)); })); }))));
+      groupOf ? sections() : body(rows)));
+    function body(rows, head) {
+      return h('tbody', {}, head, rows.map(function (r) { return h('tr', {}, cols.map(function (c) { return h('td' + (c.num ? '.n' : ''), {}, c.cell(r)); })); }));
+    }
+    function sections() {
+      var by = new Map();
+      rows.forEach(function (r) { var g = groupOf(r); by.set(g, (by.get(g) || []).concat(r)); });
+      return Array.from(by.keys()).sort(function (a, b) { return !a - !b || a.localeCompare(b); }).map(function (g) {
+        var n = by.get(g).length;
+        return body(by.get(g), h('tr.group', {}, h('th', { scope: 'rowgroup', colspan: cols.length }, g || 'No owner', h('span', {}, n + (n === 1 ? ' deck' : ' decks')))));
+      });
+    }
   }
   function plain(heads, rows) {
     return h('div.scroll', {}, h('table', {}, h('thead', {}, h('tr', {}, heads.map(function (t, i) { return h('th' + (i ? '.n' : ''), { scope: 'col' }, t); }))),
@@ -257,7 +269,7 @@
     }));
     var add = h('div.actions', {}, button('Add deck', function () { deckDialog(null); }, true));
     if (!rows.length) return [add, card('Decks', null, h('p.muted', {}, 'No decks yet. Add the first one here or in the app.'), true)];
-    return [add, card('Decks', 'Decks with under ' + C.MIN_GAMES + ' games are listed last by win rate.', table('decks', [
+    return [add, card('Decks', 'Grouped by owner. Decks with under ' + C.MIN_GAMES + ' games are listed last by win rate.', table('decks', [
       { key: 'name', label: 'Deck', sort: function (d) { return d.name; }, cell: function (d) { return [dlink(d.key, d.name), d.commander ? h('span.sub', {}, d.commander) : null]; } },
       { key: 'col', label: 'Colours', sort: function (d) { return (d.colors || []).join(''); }, cell: function (d) { return pips(d.colors); } },
       { key: 'pilot', label: 'Mostly played by', sort: pilotName, cell: pilotName },
@@ -266,7 +278,7 @@
       { key: 'rate', label: 'Win rate', num: 1, sort: C.rate, cell: function (d) { return d.games ? pct(C.rate(d)) : '\u2013'; } },
       { key: 'vs', label: 'Wins vs even share', num: 1, sort: function (d) { return d.wins - d.expected; }, cell: versus },
       { key: 'last', label: 'Last game', num: 1, sort: function (d) { return d.last; }, cell: function (d) { return d.last ? date(d.last) : '\u2013'; } }
-    ], rows), true)];
+    ], rows, function (d) { return ownerName(d.ownerId); }), true)];
   }
   function vals(map) { return Object.keys(map).map(function (k) { return map[k]; }).sort(function (a, b) { return b.games - a.games || b.wins - a.wins; }); }
   /* a deck nobody has played yet shows its owner */

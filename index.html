@@ -763,6 +763,9 @@ html:has(#view-play:not([hidden])) .app-head { display: none; }
 .ro-colors .chip { min-height: 44px; }
 .ro-newplayer { display: flex; gap: 8px; margin-top: 6px; }
 .ro-newplayer .input { flex: 1; }
+.ro-group { margin-top: 18px; }
+.ro-group .ro-h { margin-bottom: 8px; overflow-wrap: anywhere; }
+.ro-count { margin-left: 8px; font-family: var(--font-body, inherit); font-size: 0.8rem; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--muted); }
 .ro-h { font-family: var(--font-display); font-size: 1.1rem; font-weight: 700; letter-spacing: 0.03em; text-transform: uppercase; }
 .ro-backup { margin-top: 28px; padding-top: 14px; border-top: 1px solid var(--line); }
 .ro-backup p { margin-bottom: 8px; }
@@ -1982,7 +1985,16 @@ html:has(#view-play:not([hidden])) .app-head { display: none; }
         list.appendChild(h('button.item.lk-opt', { type: 'button', 'aria-pressed': String(!seat.deckId), onclick: function () { seat.deckId = ''; changed(); } },
           h('div.item-main', h('div.item-title', 'No deck'), h('div.item-sub', 'Guest deck or not recorded'))));
         if (owned.length) { list.appendChild(h('span.label', 'Their decks')); owned.forEach(function (d) { list.appendChild(deckRow(d)); }); }
-        if (others.length) { list.appendChild(h('span.label', owned.length ? 'Other decks' : 'Decks')); others.forEach(function (d) { list.appendChild(deckRow(d)); }); }
+        /* everyone else's, under their owner's name, ownerless ones last */
+        var ownerOf = function (d) { var p = d.ownerId && App.player(d.ownerId); return p ? p.name : ''; }, last = null;
+        others.sort(function (a, b) {
+          var x = ownerOf(a), y = ownerOf(b);
+          return !x - !y || x.localeCompare(y) || a.name.localeCompare(b.name);
+        }).forEach(function (d) {
+          var o = ownerOf(d);
+          if (o !== last) { list.appendChild(h('span.label', o ? o + '\u2019s decks' : 'No owner')); last = o; }
+          list.appendChild(deckRow(d));
+        });
         var deckField = h('div.field', h('span.label', 'Which deck?'), list);
         if (!App.data.decks.length) deckField.appendChild(h('div.small.muted', 'No decks yet. Add the first one above.'));
         body.appendChild(deckField);
@@ -3212,20 +3224,32 @@ html:has(#view-play:not([hidden])) .app-head { display: none; }
       if (sortBy === 'rate') return (b.rec.rate - a.rec.rate) || (b.rec.games - a.rec.games) || a.d.name.localeCompare(b.d.name);
       return (b.d.createdAt || 0) - (a.d.createdAt || 0);
     });
-    var list = h('div.list');
+    /* one section per owner, by name, with ownerless decks last; the sort applies inside each section */
+    var groups = [], byOwner = {};
     decks.forEach(function (x) {
-      var d = x.d;
-      var owner = d.ownerId ? App.player(d.ownerId) : null;
-      list.appendChild(h('button.item.ro-card', { type: 'button', onclick: function () { openDeckDetail(d.id); } },
+      var owner = x.d.ownerId ? App.player(x.d.ownerId) : null, key = owner ? owner.id : '';
+      if (!byOwner[key]) groups.push(byOwner[key] = { owner: owner, decks: [] });
+      byOwner[key].decks.push(x);
+    });
+    groups.sort(function (a, b) { return !a.owner - !b.owner || a.owner.name.localeCompare(b.owner.name); });
+    groups.forEach(function (g) {
+      var list = h('div.list');
+      g.decks.forEach(function (x) { list.appendChild(deckCard(x)); });
+      frag.appendChild(h('section.ro-group', {},
+        h('h3.ro-h', {}, g.owner ? g.owner.name : 'No owner', h('span.ro-count', {}, plural(g.decks.length, 'deck'))),
+        list));
+    });
+  }
+
+  function deckCard(x) {
+    var d = x.d;
+    return (h('button.item.ro-card', { type: 'button', onclick: function () { openDeckDetail(d.id); } },
         h('div.item-main', {},
           h('div.ro-line', {}, h('span.item-title', {}, d.name), App.ui.pips(d.colors || [])),
           d.commander ? h('div.item-sub', {}, d.commander) : null,
-          h('div.item-sub', {}, owner ? 'Owner: ' + owner.name : 'No owner'),
           h('div.item-sub.ro-record', {}, recordText(x.rec)),
           playedByLine(x.pilots)),
         h('span.ro-chev', { 'aria-hidden': 'true' }, '\u203a')));
-    });
-    frag.appendChild(list);
   }
 
   /* ---------- players view ---------- */
