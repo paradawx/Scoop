@@ -21,7 +21,9 @@ the games it already has, matches players and decks with the same name, then sta
 
 ## Good to know
 
-- The stats are public. Anyone with the app or the site can read, add and delete games. Export a backup now and then.
+- Players and decks can be added and edited in the app or on the site. Open apps and pages check for changes every
+  15 seconds.
+- The stats are public. Anyone with the app or the site can read and change them. Export a backup now and then.
 - Repeats are merged on their own: players with the same name, and decks with the same name and owner (unless their
   commanders differ). Renaming a player to a name already in use offers to merge the two.
 - To start again with empty stats, put a new 24-character code (a-z, 0-9) in `group`. Phones then upload what they hold into it.

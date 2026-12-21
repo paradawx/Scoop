@@ -1,4 +1,5 @@
-/* Scoop stats website: pages and charts. Read-only: games are added and deleted in the app. */
+/* Scoop stats website: pages, charts, and adding or editing players and decks.
+ * Uses the same shared database as the app. Games are added and deleted in the app. */
 (function () {
   'use strict';
   var C = window.StatsCore, SH = window.ScoopHub;
@@ -8,8 +9,8 @@
   var EXIT_NAMES = { life: 'Life hit zero', cmdr: 'Commander damage', poison: 'Poison', other: 'Conceded or other' };
   var EMPTY = { players: [], decks: [], games: [] };
 
-  var raw = readJson(DATA_KEY) || EMPTY;              // exactly what the server sent
-  var data = SH.dedupe(raw), sample = false, hub = null;
+  var real = readJson(DATA_KEY) || EMPTY;             // the shared stats; `data` is what is on screen
+  var data = real, sample = false, hub = null;
   var filter = { range: 'all', size: 'any' };
   var sorts = { players: ['rate', -1], decks: ['rate', -1] };
   var gamesShown = 50;
@@ -119,6 +120,7 @@
       tip: (name || a.name) + ': ' + n(a.wins, 'win') + ' in ' + n(a.games, 'game') + ' (' + pct(C.rate(a)) + ')' + (fair != null ? ', even share ' + pct(fair) : '') + (few ? '. Too few games to rank.' : '') };
   }
   function versus(a) {
+    if (!a.games) return '\u2013';
     var d = a.wins - a.expected;
     return Math.abs(d) < 0.05 ? 'even' : (d > 0 ? '+' : '\u2212') + Math.abs(d).toFixed(1);
   }
@@ -231,33 +233,46 @@
       card('Latest games', null, gameList(S.games.slice(-6).reverse()), true));
   }
 
+  function button(label, fn, primary) { return sample ? null : h('button.btn' + (primary ? '.btn-primary' : ''), { type: 'button', onclick: fn }, label); }
   function playersPage(S) {
-    return card('Players', 'Wins vs even share compares wins with an equal split of each table. Players with under ' + C.MIN_GAMES + ' games are listed last by win rate.', table('players', [
+    var rows = S.players.concat(data.players.filter(function (p) { return !S.playerMap['p-' + p.id]; }).map(function (p) {
+      return { key: 'p-' + p.id, name: p.name, games: 0, wins: 0, expected: 0, best: 0, cmdrDealt: 0, last: 0 };
+    }));
+    var add = h('div.actions', {}, button('Add player', function () { playerDialog(null); }, true));
+    if (!rows.length) return [add, card('Players', null, h('p.muted', {}, 'No players yet. Add the first one here or in the app.'), true)];
+    return [add, card('Players', 'Wins vs even share compares wins with an equal split of each table. Players with under ' + C.MIN_GAMES + ' games are listed last by win rate.', table('players', [
       { key: 'name', label: 'Player', sort: function (p) { return p.name; }, cell: function (p) { return [plink(p.key, p.name), p.guest ? h('span.sub', {}, 'Guest') : null]; } },
       { key: 'games', label: 'Games', num: 1, sort: function (p) { return p.games; }, cell: function (p) { return p.games; } },
       { key: 'wins', label: 'Wins', num: 1, sort: function (p) { return p.wins; }, cell: function (p) { return p.wins; } },
-      { key: 'rate', label: 'Win rate', num: 1, sort: C.rate, cell: function (p) { return pct(C.rate(p)); } },
+      { key: 'rate', label: 'Win rate', num: 1, sort: C.rate, cell: function (p) { return p.games ? pct(C.rate(p)) : '\u2013'; } },
       { key: 'vs', label: 'Wins vs even share', num: 1, sort: function (p) { return p.wins - p.expected; }, cell: versus },
       { key: 'best', label: 'Best streak', num: 1, sort: function (p) { return p.best; }, cell: function (p) { return p.best; } },
       { key: 'cmdr', label: 'Commander damage dealt', num: 1, sort: function (p) { return p.cmdrDealt; }, cell: function (p) { return p.cmdrDealt; } },
-      { key: 'last', label: 'Last game', num: 1, sort: function (p) { return p.last; }, cell: function (p) { return date(p.last); } }
-    ], S.players), true);
+      { key: 'last', label: 'Last game', num: 1, sort: function (p) { return p.last; }, cell: function (p) { return p.last ? date(p.last) : '\u2013'; } }
+    ], rows), true)];
   }
   function decksPage(S) {
-    if (!S.decks.length) return card('Decks', null, h('p.muted', {}, 'No decks recorded in these games.'), true);
-    return card('Decks', 'Decks with under ' + C.MIN_GAMES + ' games are listed last by win rate.', table('decks', [
+    var rows = S.decks.concat(data.decks.filter(function (d) { return !S.deckMap[d.id]; }).map(function (d) {
+      return { key: d.id, name: d.name, commander: d.commander, colors: d.colors, ownerId: d.ownerId, pilots: {}, games: 0, wins: 0, expected: 0, last: 0 };
+    }));
+    var add = h('div.actions', {}, button('Add deck', function () { deckDialog(null); }, true));
+    if (!rows.length) return [add, card('Decks', null, h('p.muted', {}, 'No decks yet. Add the first one here or in the app.'), true)];
+    return [add, card('Decks', 'Decks with under ' + C.MIN_GAMES + ' games are listed last by win rate.', table('decks', [
       { key: 'name', label: 'Deck', sort: function (d) { return d.name; }, cell: function (d) { return [dlink(d.key, d.name), d.commander ? h('span.sub', {}, d.commander) : null]; } },
       { key: 'col', label: 'Colours', sort: function (d) { return (d.colors || []).join(''); }, cell: function (d) { return pips(d.colors); } },
-      { key: 'pilot', label: 'Mostly played by', sort: function (d) { return topPilot(d).name; }, cell: function (d) { return topPilot(d).name; } },
+      { key: 'pilot', label: 'Mostly played by', sort: pilotName, cell: pilotName },
       { key: 'games', label: 'Games', num: 1, sort: function (d) { return d.games; }, cell: function (d) { return d.games; } },
       { key: 'wins', label: 'Wins', num: 1, sort: function (d) { return d.wins; }, cell: function (d) { return d.wins; } },
-      { key: 'rate', label: 'Win rate', num: 1, sort: C.rate, cell: function (d) { return pct(C.rate(d)); } },
+      { key: 'rate', label: 'Win rate', num: 1, sort: C.rate, cell: function (d) { return d.games ? pct(C.rate(d)) : '\u2013'; } },
       { key: 'vs', label: 'Wins vs even share', num: 1, sort: function (d) { return d.wins - d.expected; }, cell: versus },
-      { key: 'last', label: 'Last game', num: 1, sort: function (d) { return d.last; }, cell: function (d) { return date(d.last); } }
-    ], S.decks), true);
+      { key: 'last', label: 'Last game', num: 1, sort: function (d) { return d.last; }, cell: function (d) { return d.last ? date(d.last) : '\u2013'; } }
+    ], rows), true)];
   }
   function vals(map) { return Object.keys(map).map(function (k) { return map[k]; }).sort(function (a, b) { return b.games - a.games || b.wins - a.wins; }); }
-  function topPilot(d) { return vals(d.pilots)[0]; }
+  /* a deck nobody has played yet shows its owner */
+  function pilotName(d) { var top = vals(d.pilots)[0]; return top ? top.name : ownerName(d.ownerId) || '\u2013'; }
+  function ownerName(id) { var p = id && byId(data.players, id); return p ? p.name : ''; }
+  function byId(list, id) { return list.find(function (x) { return x.id === id; }) || null; }
 
   function rivalsPage(S) {
     var ps = S.players.slice().sort(function (a, b) { return b.games - a.games; }).slice(0, 10);
@@ -279,28 +294,40 @@
     return vals(map).filter(function (c) { return nameOf(c.key); }).slice(0, 12).map(function (c) { return [link(c.key, nameOf(c.key)), c.games, c.wins, c.losses]; });
   }
   function playerPage(S, key) {
-    var p = S.playerMap[key];
-    if (!p) return missing('player');
+    var p = S.playerMap[key], who = key.indexOf('p-') === 0 ? byId(data.players, key.slice(2)) : null;
+    if (!p && !who) return missing('player');
+    var owned = who ? data.decks.filter(function (d) { return d.ownerId === who.id; }) : [];
+    var top = [h('a.back', { href: '#/players' }, 'All players'), h('div.head', {}, h('h1', {}, (p || who).name)),
+      who && !sample ? h('div.actions', {}, button('Rename', function () { playerDialog(who); }), button('Add deck', function () { deckDialog(null, who.id); })) : null];
+    var decksCard = card('Their decks', null, owned.length ? h('div.rec', {}, owned.map(function (d) {
+      return h('a', { href: '#/deck/' + encodeURIComponent(d.id) }, h('span', {}, d.name, d.commander ? h('small.sub', {}, d.commander) : null), pips(d.colors));
+    })) : h('p.muted', {}, 'None yet.'));
+    if (!p) return top.concat(layout(card('No games to show', null, h('p.muted', {}, 'Stats appear after their first game. The filters above may also be hiding some.')), decksCard));
     var row = S.h2h[key] || {}, foes = vals(row).filter(function (c) { return c.losses; }).sort(function (a, b) { return b.losses - a.losses || a.games - b.games; });
-    return [h('a.back', { href: '#/players' }, 'All players'), h('div.head', {}, h('h1', {}, p.name)), layout(
+    return top.concat(layout(
       tiles([[pct(C.rate(p)), 'win rate'], [p.wins, 'wins in ' + n(p.games, 'game')], [versus(p), 'wins vs even share'], [p.best, 'best win streak'],
         foes.length ? [S.playerMap[foes[0].key].name, 'beats them most (' + foes[0].losses + ')'] : null, [p.cmdrDealt, 'commander damage dealt'], p.firstGames ? [p.firstWins + ' of ' + p.firstGames, 'won going first'] : null]),
       card('Latest results', 'Oldest to newest' + (p.runType === 'W' && p.run > 1 ? '. On a ' + p.run + '-win streak' : p.runType === 'L' && p.run > 2 ? '. ' + p.run + ' games since the last win' : ''), form(p.results)),
       p.games > 4 ? card('Win rate over time', null, rateLine(p)) : null,
       card('Decks played', null, vals(p.decks).length ? plain(['Deck', 'Games', 'Wins', 'Win rate'], vals(p.decks).map(function (d) { return [dlink(d.key, d.name), d.games, d.wins, pct(C.rate(d))]; })) : h('p.muted', {}, 'No decks recorded.')),
       card('Against each player', 'Games where both were at the table', plain(['Player', 'Games', p.name + ' won', 'They won'], rivalRows(S, row, function (k) { return S.playerMap[k].name; }, plink))),
-      card('How they go out', null, exitBars(p.exits)))];
+      who ? decksCard : null,
+      card('How they go out', null, exitBars(p.exits))));
   }
   function deckPage(S, key) {
-    var d = S.deckMap[key];
-    if (!d) return missing('deck');
+    var d = S.deckMap[key], deck = byId(data.decks, key);
+    if (!d && !deck) return missing('deck');
+    var info = deck || d, owner = ownerName(info.ownerId);
+    var top = [h('a.back', { href: '#/decks' }, 'All decks'), h('div.head', {}, h('h1', {}, info.name), info.commander ? h('span', {}, info.commander) : null, pips(info.colors), owner ? h('span.muted', {}, 'Owned by ' + owner) : null),
+      deck && !sample ? h('div.actions', {}, button('Edit deck', function () { deckDialog(deck); })) : null];
+    if (!d) return top.concat(card('No games to show', null, h('p.muted', {}, 'Stats appear after its first game. The filters above may also be hiding some.')));
     var vs = rivalRows(S, d.versus, function (k) { return S.deckMap[k] && S.deckMap[k].name; }, dlink);
-    return [h('a.back', { href: '#/decks' }, 'All decks'), h('div.head', {}, h('h1', {}, d.name), d.commander ? h('span', {}, d.commander) : null, pips(d.colors)), layout(
+    return top.concat(layout(
       tiles([[pct(C.rate(d)), 'win rate'], [d.wins, 'wins in ' + n(d.games, 'game')], [versus(d), 'wins vs even share'], [d.cmdrDealt, 'commander damage dealt'], [date(d.last), 'last game']]),
       card('Latest results', 'Oldest to newest', form(d.results)),
       d.games > 4 ? card('Win rate over time', null, rateLine(d)) : null,
       card('Who plays it', null, plain(['Player', 'Games', 'Wins', 'Win rate'], vals(d.pilots).map(function (p) { return [plink(p.key, p.name), p.games, p.wins, pct(C.rate(p))]; }))),
-      vs.length ? card('Against other decks', 'Games where both were at the table', plain(['Deck', 'Games', 'This won', 'That won'], vs)) : null)];
+      vs.length ? card('Against other decks', 'Games where both were at the table', plain(['Deck', 'Games', 'This won', 'That won'], vs)) : null));
   }
   function gamesPage(S) {
     var all = S.games.slice().reverse();
@@ -337,6 +364,118 @@
         failed || !SH.configured() ? h('button.btn', { type: 'button', onclick: function () { location.hash = '#/sample'; } }, 'See sample data') : null));
   }
 
+  /* ---------- adding and editing ---------- */
+  function uid() { return Math.random().toString(36).slice(2, 8) + Date.now().toString(36).slice(-4); }
+  function store(d) {
+    real = d;
+    try { localStorage.setItem(DATA_KEY, JSON.stringify(d)); } catch (e) { /* storage unavailable */ }
+  }
+  /* Repeats fold into one, the same way as in the app. Returns replaced id -> kept id. */
+  function tidy() {
+    var r = SH.dedupe(real);
+    if (r.changed) {
+      real.players.forEach(function (p) { if (r.playerIds[p.id]) hub.removed('player', p.id); });
+      real.decks.forEach(function (d) { if (r.deckIds[d.id]) hub.removed('deck', d.id); });
+      store({ players: r.players, decks: r.decks, games: r.games });
+    }
+    return Object.assign({}, r.playerIds, r.deckIds);
+  }
+  /* Add or change one player or deck, save it here and send it to everyone. Returns the id it ended up with. */
+  function put(kind, id, fields) {
+    var list = real[kind].slice(), i = list.findIndex(function (x) { return x.id === id; });
+    var item = Object.assign({}, i < 0 ? { id: uid(), createdAt: Date.now() } : list[i], fields);
+    if (i < 0) list.push(item); else list[i] = item;
+    var next = { players: real.players, decks: real.decks, games: real.games };
+    next[kind] = list;
+    store(next);
+    var kept = tidy()[item.id] || item.id;
+    data = real;
+    hub.touch();
+    return kept;
+  }
+  function go(hash) { if (location.hash === hash) render(); else location.hash = hash; }
+
+  function dialog(title, fields, okLabel, onSave) {
+    var err = h('p.err', { role: 'alert' });
+    var d = h('dialog', { 'aria-label': title }, h('form', { onsubmit: function (e) {
+      e.preventDefault();
+      var problem = onSave();
+      if (problem) { err.textContent = problem; return; }
+      d.close();
+    } }, h('h2', {}, title), fields, err, h('div.actions', {}, h('button.btn', { type: 'button', onclick: function () { d.close(); } }, 'Cancel'), h('button.btn.btn-primary', { type: 'submit' }, okLabel))));
+    d.addEventListener('close', function () { d.remove(); });
+    document.body.appendChild(d);
+    d.showModal();
+    return { button: d.querySelector('[type=submit]'), clear: function () { err.textContent = ''; } };
+  }
+  function field(label, input) { return h('label.field', {}, h('span', {}, label), input); }
+  function same(a, b) { return String(a).trim().toLowerCase() === String(b).trim().toLowerCase(); }
+
+  function playerDialog(p) {
+    var name = h('input', { type: 'text', maxlength: 40, autocomplete: 'off' }), merging = null, ui;
+    if (p) name.value = p.name;
+    name.addEventListener('input', function () { merging = null; ui.clear(); ui.button.textContent = p ? 'Save' : 'Add player'; });
+    ui = dialog(p ? 'Rename ' + p.name : 'Add player', field('Name', name), p ? 'Save' : 'Add player', function () {
+      var v = name.value.trim();
+      if (!v) return 'Enter a name.';
+      var twin = real.players.find(function (q) { return (!p || q.id !== p.id) && same(q.name, v); });
+      if (twin && !p) return twin.name + ' is already on the list.';
+      if (twin && merging !== twin.id) {
+        var met = real.games.some(function (g) { return [p.id, twin.id].every(function (id) { return g.seats.some(function (s) { return s.playerId === id; }); }); });
+        if (met) return p.name + ' and ' + twin.name + ' have played in the same game, so they cannot be merged.';
+        merging = twin.id; ui.button.textContent = 'Merge players';
+        return 'There is already a player called ' + twin.name + '. Merging combines their games and decks on every phone and cannot be undone.';
+      }
+      go('#/player/p-' + encodeURIComponent(put('players', p && p.id, { name: v })));
+    });
+  }
+
+  var commanders = null;       // normalised name -> { name, colors }
+  function norm(t) { return String(t).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim(); }
+  function loadCommanders() {
+    commanders = commanders || fetch('../commanders.json').then(function (r) { return r.json(); }).then(function (j) {
+      var map = {};
+      j.c.forEach(function (c) { map[norm(c[0])] = { name: c[0], colors: String(c[1] || '').split('') }; });
+      return map;
+    }).catch(function () { commanders = null; return {}; });
+    return commanders;
+  }
+
+  function deckDialog(deck, ownerId) {
+    var name = h('input', { type: 'text', maxlength: 80, autocomplete: 'off', placeholder: 'e.g. Goblin Tribal' });
+    var cmd = h('input', { type: 'text', maxlength: 120, autocomplete: 'off', placeholder: 'e.g. Krenko, Mob Boss', list: 'cmd-list' });
+    var list = h('datalist', { id: 'cmd-list' }), boxes = {};
+    var owner = h('select', {}, h('option', { value: '' }, 'No owner'), real.players.slice().sort(function (a, b) { return a.name.localeCompare(b.name); }).map(function (p) { return h('option', { value: p.id }, p.name); }));
+    var colors = h('fieldset.colors', {}, h('legend', {}, 'Colours'), 'WUBRG'.split('').map(function (c) {
+      boxes[c] = h('input', { type: 'checkbox' });
+      return h('label', {}, boxes[c], pips([c]), COLOR_NAMES[c]);
+    }));
+    function setColors(cs) { Object.keys(boxes).forEach(function (c) { boxes[c].checked = cs.indexOf(c) >= 0; }); }
+    if (deck) { name.value = deck.name; cmd.value = deck.commander || ''; setColors(deck.colors); }
+    owner.value = (deck ? deck.ownerId : ownerId) || '';
+    /* suggest commanders, and fill in the colours once every name typed is a real one ("A / B" for partners) */
+    cmd.addEventListener('input', function () {
+      loadCommanders().then(function (map) {
+        var parts = cmd.value.split(/\s+[\/&]\s+/), q = norm(parts[parts.length - 1]), before = cmd.value.slice(0, cmd.value.length - parts[parts.length - 1].length);
+        var hits = q.length < 2 ? [] : Object.keys(map).filter(function (k) { return k.indexOf(q) >= 0; }).sort(function (a, b) { return a.indexOf(q) - b.indexOf(q) || a.localeCompare(b); }).slice(0, 12);
+        list.replaceChildren.apply(list, hits.map(function (k) { return h('option', { value: before + map[k].name }); }));
+        var known = parts.map(function (x) { return map[norm(x)]; });
+        if (known.every(Boolean)) setColors([].concat.apply([], known.map(function (k) { return k.colors; })));
+      });
+    });
+    loadCommanders();
+    dialog(deck ? 'Edit deck' : 'Add deck', [field('Deck name', name), field('Commander', cmd), list, colors, field('Owner', owner)], deck ? 'Save' : 'Add deck', function () {
+      if (!name.value.trim()) return 'Give the deck a name.';
+      var f = { name: name.value.trim(), commander: cmd.value.trim(), colors: Object.keys(boxes).filter(function (c) { return boxes[c].checked; }), ownerId: owner.value || null };
+      if (!deck) {
+        f.notes = '';
+        var twin = real.decks.find(function (d) { return same(d.name, f.name) && (d.ownerId || null) === f.ownerId && (!d.commander || !f.commander || same(d.commander, f.commander)); });
+        if (twin) return (ownerName(f.ownerId) || 'The list') + ' already has a deck called ' + twin.name + '.';
+      }
+      go('#/deck/' + encodeURIComponent(put('decks', deck && deck.id, f)));
+    });
+  }
+
   /* ---------- frame ---------- */
   var NAV = [['', 'Overview'], ['players', 'Players'], ['decks', 'Decks'], ['rivals', 'Rivalries'], ['games', 'Games']];
   function select(label, key, opts) {
@@ -354,21 +493,21 @@
     var section = { player: 'players', deck: 'decks', game: 'games' }[r[0]] || r[0];
     kids.push(h('nav', { 'aria-label': 'Sections' }, NAV.map(function (x) { return h('a', { href: '#/' + x[0], 'aria-current': section === x[0] ? 'page' : null }, x[1]); })));
     if (sample) kids.push(h('div.note', {}, h('span', {}, 'These are made-up games, to show what the site does.'), h('button.btn', { type: 'button', onclick: leaveSample }, 'Leave sample')));
-    if (!data.games.length) {
-      kids.push(h('section.card', {}, h('h2', {}, 'No games yet'), h('p.muted', {}, 'Finish a game in the Scoop app and it shows up here.')));
-    } else {
-      if (r[0] !== 'game') kids.push(h('div.filters', {}, select('When', 'range', [['all', 'All time'], ['30d', 'Last 30 days'], ['90d', 'Last 90 days'], ['year', 'This year']]),
-        select('Table size', 'size', [['any', 'Any'], ['2', '2 players'], ['3', '3 players'], ['4', '4 players'], ['5', '5 players'], ['6', '6 players']])));
-      var S = C.build(data, filter);
-      if (r[0] === 'game') kids.push(gamePage(r[1]));
-      else if (!S.games.length) kids.push(h('section.card', {}, h('h2', {}, 'No games match'), h('p.muted', {}, 'Try a longer time or any table size.')));
-      else kids.push(r[0] === 'players' ? playersPage(S) : r[0] === 'player' ? playerPage(S, r[1]) : r[0] === 'decks' ? decksPage(S) : r[0] === 'deck' ? deckPage(S, r[1]) : r[0] === 'rivals' ? rivalsPage(S) : r[0] === 'games' ? gamesPage(S) : overview(S));
-    }
+    var S = C.build(data, filter), roster = { players: playersPage, player: playerPage, decks: decksPage, deck: deckPage }[r[0]];
+    if (data.games.length && r[0] !== 'game') kids.push(h('div.filters', {}, select('When', 'range', [['all', 'All time'], ['30d', 'Last 30 days'], ['90d', 'Last 90 days'], ['year', 'This year']]),
+      select('Table size', 'size', [['any', 'Any'], ['2', '2 players'], ['3', '3 players'], ['4', '4 players'], ['5', '5 players'], ['6', '6 players']])));
+    if (roster) kids.push(roster(S, r[1]));
+    else if (r[0] === 'game') kids.push(gamePage(r[1]));
+    else if (!data.games.length) kids.push(h('section.card', {}, h('h2', {}, 'No games yet'), h('p.muted', {}, 'Finish a game in the Scoop app and it shows up here. You can add players and decks now, and every phone will have them.'),
+      h('div.actions', { style: { margin: '14px 0 0' } }, button('Add player', function () { playerDialog(null); }, true), button('Add deck', function () { deckDialog(null); }))));
+    else if (!S.games.length) kids.push(h('section.card', {}, h('h2', {}, 'No games match'), h('p.muted', {}, 'Try a longer time or any table size.')));
+    else kids.push(r[0] === 'rivals' ? rivalsPage(S) : r[0] === 'games' ? gamesPage(S) : overview(S));
     main.replaceChildren.apply(main, [].concat.apply([], kids).filter(Boolean));
   }
   function status() {
     var t = { syncing: 'Updating\u2026', ok: 'Up to date', offline: 'Offline, showing the last download', denied: 'The shared store refused access', busy: 'Daily limit reached, showing the last download', error: 'Could not update' };
-    document.getElementById('sync').textContent = !sample && hub.connected() ? t[hub.status] || '' : '';
+    var waiting = hub.status !== 'ok' && hub.status !== 'syncing' && hub.pending();
+    document.getElementById('sync').textContent = !sample && hub.connected() ? (t[hub.status] || '') + (waiting ? '. ' + n(waiting, 'change') + ' waiting to upload' : '') : '';
   }
 
   /* ---------- sample data: fixed made-up games ---------- */
@@ -393,17 +532,17 @@
     return out;
   }
   function enterSample() { sample = true; data = makeSample(); history.replaceState(null, '', '#/'); }
-  function leaveSample() { sample = false; data = SH.dedupe(raw); location.hash = '#/'; render(); status(); }
+  function leaveSample() { sample = false; data = real; location.hash = '#/'; render(); status(); }
 
   /* ---------- start ---------- */
   function takeHash() { if (/^#\/?sample$/.test(location.hash)) enterSample(); }
   hub = new SH.Hub({
-    key: HUB_KEY, readOnly: true,
-    read: function () { return raw; },
+    key: HUB_KEY,
+    read: function () { return real; },
     write: function (d) {
-      try { localStorage.setItem(DATA_KEY, JSON.stringify(d)); } catch (e) { /* storage unavailable */ }
-      raw = d;
-      if (!sample) { data = SH.dedupe(raw); render(); }
+      store(d);
+      tidy();
+      if (!sample) { data = real; render(); }
     },
     onStatus: function () { status(); if (!sample && !hub.connected()) render(); }
   });
@@ -412,5 +551,5 @@
   window.addEventListener('resize', function () { if (innerWidth !== wide) { wide = innerWidth; render(); } });
   takeHash();
   render();
-  if (SH.configured()) hub.start(60000);
+  if (SH.configured()) hub.start(15000);
 })();

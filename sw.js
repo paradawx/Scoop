@@ -1,5 +1,5 @@
 /* Scoop service worker: cache the whole app so it works offline. Change the cache name whenever any listed file changes, hub-config.js included, or phones keep the old one. */
-var CACHE = 'scoop-hub-5';
+var CACHE = 'scoop-hub-6';
 var URLS = [
   "./",
   "commanders.json",

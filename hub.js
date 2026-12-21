@@ -221,7 +221,6 @@
    * opts.write(d)  replace the local data with d and redraw
    * opts.onStatus  called when the status changes
    * opts.onRemap(playerIds, deckIds)  ids that were replaced while joining
-   * opts.readOnly  never upload (the website)
    */
   function Hub(opts) {
     var st = load();
@@ -250,7 +249,6 @@
     }
     function pendingWrites() {
       var w = [];
-      if (opts.readOnly) return w;
       eachLocal(function (kind, item, key) {
         var hsh = hashOf(item);
         if (!st || st.shadow[key] !== hsh) w.push({ kind: kind, key: key, data: item, hash: hsh });
@@ -350,15 +348,13 @@
           shadow[r.key] = r.data ? hashOf(r.data) : GONE;
           if (r.data) remote[KINDS[r.kind]].push(r.data);
         });
-        if (!opts.readOnly) {
-          var mine = opts.read();
-          var alive = function (kind) { return function (x) { return shadow[keyOf(kind, x.id)] !== GONE; }; };
-          var add = reconcile(remote, withoutSamples({
-            players: mine.players.filter(alive('player')), decks: mine.decks.filter(alive('deck')), games: mine.games.filter(alive('game'))
-          }));
-          ['players', 'decks', 'games'].forEach(function (k) { remote[k] = remote[k].concat(add[k]); });
-          if (opts.onRemap) opts.onRemap(add.playerIds, add.deckIds);
-        }
+        var mine = opts.read();
+        var alive = function (kind) { return function (x) { return shadow[keyOf(kind, x.id)] !== GONE; }; };
+        var add = reconcile(remote, withoutSamples({
+          players: mine.players.filter(alive('player')), decks: mine.decks.filter(alive('deck')), games: mine.games.filter(alive('game'))
+        }));
+        ['players', 'decks', 'games'].forEach(function (k) { remote[k] = remote[k].concat(add[k]); });
+        if (opts.onRemap) opts.onRemap(add.playerIds, add.deckIds);
         st = { pod: pod, cursor: res.cursor, shadow: shadow, tombs: {} };
         save();
         opts.write(remote);
@@ -372,7 +368,7 @@
       function go() { if (document.visibilityState !== 'hidden') self.sync(); }
       window.addEventListener('online', go);
       document.addEventListener('visibilitychange', go);
-      setInterval(go, everyMs || 60000);
+      setInterval(go, everyMs || 15000);
       go();
     };
   }

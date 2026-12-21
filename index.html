@@ -1541,7 +1541,7 @@ html:has(#view-play:not([hidden])) .app-head { display: none; }
     });
     if (App.hub.connected()) setStorage('cloud');
     App.on('change', function (e) { if (!e || !e.remote) App.hub.touch(); });
-    App.hub.start(60000);
+    App.hub.start(15000);
   }
 
   window.App = App;
