@@ -1,5 +1,5 @@
-/* Scoop service worker: cache the whole app so it works offline. Cache name changes with every build. */
-var CACHE = 'scoop-6fc1b6baae';
+/* Scoop service worker: cache the whole app so it works offline. Change the cache name whenever any listed file changes, hub-config.js included, or phones keep the old one. */
+var CACHE = 'scoop-hub-1';
 var URLS = [
   "./",
   "commanders.json",
@@ -16,6 +16,8 @@ var URLS = [
   "fonts/inter-latin-500-normal.woff2",
   "fonts/inter-latin-600-normal.woff2",
   "fonts/inter-latin-700-normal.woff2",
+  "hub-config.js",
+  "hub.js",
   "icons/apple-touch-icon.png",
   "icons/icon-192.png",
   "icons/icon-512.png",
@@ -23,7 +25,11 @@ var URLS = [
   "icons/icon-maskable-512.png",
   "index.html",
   "manifest.webmanifest",
-  "privacy.html"
+  "privacy.html",
+  "stats/",
+  "stats/index.html",
+  "stats/stats-core.js",
+  "stats/stats.js"
 ];
 
 self.addEventListener('install', function (e) {

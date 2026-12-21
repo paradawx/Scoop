@@ -1,0 +1,19 @@
+rules_version = '2';
+// Scoop shared stats. A group's data sits under its long random code, and there is no way to list codes,
+// so only people who were given the code can reach it.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /pods/{pod}/items/{item} {
+      function podOk() { return pod.matches('^[a-z0-9]{24}$'); }
+      allow read: if podOk();
+      allow create, update: if podOk()
+        && request.resource.data.keys().hasOnly(['kind', 'data', 'deleted', 'syncedAt'])
+        && request.resource.data.kind in ['meta', 'player', 'deck', 'game']
+        && request.resource.data.data is string
+        && request.resource.data.data.size() < 20000
+        && request.resource.data.deleted is bool
+        && request.resource.data.syncedAt == request.time;
+      // Removing a game writes a "deleted" marker. Nothing is ever erased from outside.
+    }
+  }
+}
