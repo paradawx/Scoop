@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var C = window.StatsCore, SH = window.ScoopHub;
-  var DATA_KEY = 'scoop.site.data', HUB_KEY = 'scoop.site.hub', APP_HUB_KEY = 'scoop.hub.v1';
+  var DATA_KEY = 'scoop.site.data', HUB_KEY = 'scoop.site.hub';
   var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   var COLOR_NAMES = { W: 'White', U: 'Blue', B: 'Black', R: 'Red', G: 'Green', C: 'Colourless' };
   var EXIT_NAMES = { life: 'Life hit zero', cmdr: 'Commander damage', poison: 'Poison', other: 'Conceded or other' };
@@ -327,14 +327,13 @@
   }
   function missing(what) { return h('section.card', {}, h('h2', {}, 'No ' + what + ' to show'), h('p.muted', {}, 'It may have been deleted, or the filters above may be hiding it.')); }
 
-  function joinPage(problem) {
-    var err = h('p.err', { role: 'alert' }, problem || ''), input = h('input', { type: 'text', id: 'code', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', placeholder: 'Paste the code or link' });
-    var btn = h('button.btn.btn-primary', { type: 'submit' }, 'Open stats');
-    return h('div.join', {}, h('h1', {}, 'Your group\'s Commander stats'),
-      SH.configured() ? h('form.card', { onsubmit: function (e) { e.preventDefault(); btn.disabled = true; err.textContent = ''; open(input.value).then(function (m) { btn.disabled = false; if (m) err.textContent = m; }); } },
-        h('label', { 'for': 'code' }, h('b', {}, 'Group code')), h('p.muted.small', { style: { margin: '2px 0 10px' } }, 'In the app, open the Stats tab, tap Invite, then copy the code.'), input, h('p', { style: { marginTop: '12px' } }, btn), err)
-        : h('p.card', {}, 'Shared stats are not switched on yet. They start working once the database is connected.'),
-      h('p', {}, h('button.btn', { type: 'button', onclick: function () { location.hash = '#/sample'; } }, 'Look around with sample data')));
+  function waitingPage() {
+    var failed = SH.configured() && hub.status !== 'syncing' && hub.status !== 'idle';
+    return h('section.card', {}, h('h2', {}, !SH.configured() ? 'Shared stats are not switched on' : failed ? 'Could not load the stats' : 'Loading the stats\u2026'),
+      failed ? h('p.muted', {}, 'Check your connection. This page keeps trying.') : null,
+      h('div.row', { style: { display: 'flex', gap: '10px', marginTop: '14px' } },
+        failed ? h('button.btn.btn-primary', { type: 'button', onclick: function () { hub.sync(); } }, 'Try again') : null,
+        failed || !SH.configured() ? h('button.btn', { type: 'button', onclick: function () { location.hash = '#/sample'; } }, 'See sample data') : null));
   }
 
   /* ---------- frame ---------- */
@@ -349,13 +348,13 @@
   function render() {
     hideTip();
     var r = route(), kids = [];
-    document.getElementById('group').textContent = sample ? 'Sample data' : hub && hub.connected() ? hub.groupName() : '';
-    if (!sample && !(hub && hub.connected())) { main.replaceChildren(joinPage()); return; }
+    document.getElementById('group').textContent = sample ? 'Sample data' : '';
+    if (!sample && !hub.connected()) { main.replaceChildren(waitingPage()); return; }
     var section = { player: 'players', deck: 'decks', game: 'games' }[r[0]] || r[0];
     kids.push(h('nav', { 'aria-label': 'Sections' }, NAV.map(function (x) { return h('a', { href: '#/' + x[0], 'aria-current': section === x[0] ? 'page' : null }, x[1]); })));
     if (sample) kids.push(h('div.note', {}, h('span', {}, 'These are made-up games, to show what the site does.'), h('button.btn', { type: 'button', onclick: leaveSample }, 'Leave sample')));
     if (!data.games.length) {
-      kids.push(h('section.card', {}, h('h2', {}, 'No games yet'), h('p.muted', {}, 'Finish a game in the Scoop app while it is in this group and it shows up here.')));
+      kids.push(h('section.card', {}, h('h2', {}, 'No games yet'), h('p.muted', {}, 'Finish a game in the Scoop app and it shows up here.')));
     } else {
       if (r[0] !== 'game') kids.push(h('div.filters', {}, select('When', 'range', [['all', 'All time'], ['30d', 'Last 30 days'], ['90d', 'Last 90 days'], ['year', 'This year']]),
         select('Table size', 'size', [['any', 'Any'], ['2', '2 players'], ['3', '3 players'], ['4', '4 players'], ['5', '5 players'], ['6', '6 players']])));
@@ -364,19 +363,11 @@
       else if (!S.games.length) kids.push(h('section.card', {}, h('h2', {}, 'No games match'), h('p.muted', {}, 'Try a longer time or any table size.')));
       else kids.push(r[0] === 'players' ? playersPage(S) : r[0] === 'player' ? playerPage(S, r[1]) : r[0] === 'decks' ? decksPage(S) : r[0] === 'deck' ? deckPage(S, r[1]) : r[0] === 'rivals' ? rivalsPage(S) : r[0] === 'games' ? gamesPage(S) : overview(S));
     }
-    if (!sample) kids.push(h('p.small.muted', { style: { marginTop: '28px' } }, h('button.btn', { type: 'button', onclick: function () { hub.leave(); data = EMPTY; try { localStorage.removeItem(DATA_KEY); } catch (e) { /* ignore */ } location.hash = '#/'; render(); } }, 'Switch group'), ' Nothing is deleted.'));
     main.replaceChildren.apply(main, [].concat.apply([], kids).filter(Boolean));
   }
   function status() {
     var t = { syncing: 'Updating\u2026', ok: 'Up to date', offline: 'Offline, showing the last download', denied: 'The shared store refused access', busy: 'Daily limit reached, showing the last download', error: 'Could not update' };
-    document.getElementById('sync').textContent = !sample && hub && hub.connected() ? t[hub.status] || '' : '';
-  }
-
-  function open(code) {
-    return hub.join(code).then(function (res) {
-      if (res.ok) { render(); return ''; }
-      return { code: 'That is not a full group code. Paste the whole code or link.', missing: 'No group uses that code.', offline: 'Could not reach the internet. Try again when you are connected.', server: 'The shared store did not answer. Try again in a minute.' }[res.reason];
-    });
+    document.getElementById('sync').textContent = !sample && hub.connected() ? t[hub.status] || '' : '';
   }
 
   /* ---------- sample data: fixed made-up games ---------- */
@@ -404,16 +395,7 @@
   function leaveSample() { sample = false; data = readJson(DATA_KEY) || EMPTY; location.hash = '#/'; render(); status(); }
 
   /* ---------- start ---------- */
-  function takeHash() {
-    if (/^#\/?sample$/.test(location.hash)) { enterSample(); return true; }
-    var m = /^#(?:group|join)=(.+)$/.exec(location.hash);
-    if (!m) return false;
-    history.replaceState(null, '', '#/');          // keep the group code out of screenshots and history
-    if (!SH.configured()) return false;
-    sample = false;
-    open(m[1]).then(function (msg) { if (msg && !hub.connected()) main.replaceChildren(joinPage(msg)); });
-    return true;
-  }
+  function takeHash() { if (/^#\/?sample$/.test(location.hash)) enterSample(); }
   hub = new SH.Hub({
     key: HUB_KEY, readOnly: true,
     read: function () { return sample ? readJson(DATA_KEY) || EMPTY : data; },
@@ -421,17 +403,12 @@
       try { localStorage.setItem(DATA_KEY, JSON.stringify(d)); } catch (e) { /* storage unavailable */ }
       if (!sample) { data = d; render(); }
     },
-    onStatus: function () { status(); }
+    onStatus: function () { status(); if (!sample && !hub.connected()) render(); }
   });
   window.addEventListener('hashchange', function () { takeHash(); render(); scrollTo(0, 0); });
   var wide = innerWidth;
   window.addEventListener('resize', function () { if (innerWidth !== wide) { wide = innerWidth; render(); } });
-  var linked = takeHash();
-  if (!linked && !hub.connected() && SH.configured()) {
-    /* same browser as the app: use the group it is already in */
-    var app = readJson(APP_HUB_KEY);
-    if (app && app.pod) open(app.pod);
-  }
+  takeHash();
   render();
   if (SH.configured()) hub.start(60000);
 })();

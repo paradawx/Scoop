@@ -8,20 +8,19 @@
  *  - Deletes are explicit (`tombs`) and stored as markers, so a deleted game does not come back from
  *    another phone, and a phone that loses its local copy re-downloads instead of deleting for everyone.
  *
- * The group code is the key to the data: anyone who has it can read and add games.
+ * Every copy of the app uses the one group named in hub-config.js and joins it by itself.
+ * Joining merges the games already on the phone into the shared ones.
  */
 (function () {
   'use strict';
 
   var KINDS = { player: 'players', deck: 'decks', game: 'games' };
-  var CODE_LEN = 24;
-  var ALPHABET = 'abcdefghijkmnpqrstuvwxyz23456789';
   var PAGE = 300, BATCH = 200;
   var OVERLAP_MS = 120000;     // re-read this much so a write that lands while we read is never skipped
   var GONE = 'x';
 
   function config() { return window.SCOOP_HUB || {}; }
-  function configured() { return !!config().projectId; }
+  function configured() { return !!(config().projectId && config().group); }
 
   function hash(str) {
     var a = 0xdeadbeef, b = 0x41c6ce57;
@@ -37,20 +36,6 @@
   function keyOf(kind, id) { return kind + '_' + encodeURIComponent(id); }
   function lc(s) { return String(s || '').trim().toLowerCase(); }
 
-  function newCode() {
-    var bytes = new Uint8Array(CODE_LEN), out = '';
-    window.crypto.getRandomValues(bytes);
-    for (var i = 0; i < CODE_LEN; i++) out += ALPHABET[bytes[i] % ALPHABET.length];
-    return out;
-  }
-  /* accepts a bare code or a whole invite link */
-  function parseCode(text) {
-    var t = String(text || '').trim();
-    var m = /(?:join|group)=([a-z0-9]+)/i.exec(t);
-    var c = (m ? m[1] : t).toLowerCase();
-    return new RegExp('^[a-z0-9]{' + CODE_LEN + '}$').test(c) ? c : null;
-  }
-
   /* Items come from other people's phones, so check the shape before the app relies on it. */
   function valid(kind, o) {
     if (!o || typeof o !== 'object' || typeof o.id !== 'string' || !o.id) return false;
@@ -60,7 +45,7 @@
       return typeof o.at === 'number' && typeof o.winner === 'number' && Array.isArray(o.seats) &&
         o.seats.every(function (s) { return s && typeof s === 'object'; });
     }
-    return kind === 'meta';
+    return false;
   }
 
   /* Fit `incoming` into `base`: the same person or deck entered on two phones has two ids, so match
@@ -175,13 +160,13 @@
    * opts.key       localStorage key for the sync state
    * opts.read()    -> { players, decks, games } (live arrays)
    * opts.write(d)  replace the local data with d and redraw
-   * opts.onStatus  called when status / pending / group changes
+   * opts.onStatus  called when the status changes
    * opts.onRemap(playerIds, deckIds)  ids that were replaced while joining
    * opts.readOnly  never upload (the website)
    */
   function Hub(opts) {
     var st = load();
-    var self = this, running = null, again = false, timer = null;
+    var self = this, running = null, again = false, timer = null, joining = null;
     self.status = 'idle';            // idle | syncing | ok | offline | denied | busy | error
 
     function load() {
@@ -198,10 +183,6 @@
     }
 
     self.connected = function () { return !!st; };
-    self.code = function () { return st ? st.pod : null; };
-    self.groupName = function () { return (st && st.name) || 'Our group'; };
-    self.lastSync = function () { return st ? st.last || 0 : 0; };
-
     function eachLocal(fn) {
       var d = opts.read();
       Object.keys(KINDS).forEach(function (kind) {
@@ -210,12 +191,12 @@
     }
     function pendingWrites() {
       var w = [];
-      if (!st || opts.readOnly) return w;
+      if (opts.readOnly) return w;
       eachLocal(function (kind, item, key) {
         var hsh = hashOf(item);
-        if (st.shadow[key] !== hsh) w.push({ kind: kind, key: key, data: item, hash: hsh });
+        if (!st || st.shadow[key] !== hsh) w.push({ kind: kind, key: key, data: item, hash: hsh });
       });
-      Object.keys(st.tombs).forEach(function (key) {
+      Object.keys(st ? st.tombs : {}).forEach(function (key) {
         w.push({ kind: key.slice(0, key.indexOf('_')), key: key, data: null, hash: GONE });
       });
       return w;
@@ -234,7 +215,6 @@
       var out = { players: d.players.slice(), decks: d.decks.slice(), games: d.games.slice() };
       eachLocal(function (kind, item, key) { local[key] = item; });
       items.forEach(function (r) {
-        if (r.kind === 'meta') { if (r.data && r.data.name) st.name = String(r.data.name); return; }
         if (!KINDS[r.kind]) return;
         var list = out[KINDS[r.kind]], mine = local[r.key];
         var was = st.shadow[r.key], now = r.data ? hashOf(r.data) : GONE;
@@ -279,11 +259,11 @@
           });
         }
         return next();
-      }).then(function () { if (st === mine) { st.last = Date.now(); save(); } });
+      });
     }
 
     self.sync = function () {
-      if (!st) return Promise.resolve();
+      if (!st || st.pod !== config().group) return join();
       if (running) { again = true; return running; }
       if (self.status !== 'ok') setStatus('syncing');
       running = run().then(function () { if (st) setStatus('ok'); }, function (e) { if (st) fail(e); }).then(function () {
@@ -294,25 +274,17 @@
     };
     /* call after any local change */
     self.touch = function () {
-      if (!st) return;
       clearTimeout(timer);
       timer = setTimeout(self.sync, 600);
     };
 
-    self.create = function (name) {
-      var pod = newCode();
-      var meta = { id: 'pod', name: String(name || '').trim().slice(0, 40) || 'Our group', createdAt: Date.now() };
-      return push(pod, [{ kind: 'meta', key: 'meta_pod', data: meta }]).then(function () { return self.join(pod); });
-    };
-
-    /* resolves to { ok:true } or { ok:false, reason:'code'|'missing'|'offline'|'server' } */
-    self.join = function (text) {
-      var pod = parseCode(text);
-      if (!pod) return Promise.resolve({ ok: false, reason: 'code' });
-      if (st && st.pod === pod) return self.sync().then(function () { return { ok: true }; });
-      return pullSince(pod, null).then(function (res) {
-        var meta = res.items.find(function (r) { return r.kind === 'meta' && r.data; });
-        if (!meta) return { ok: false, reason: 'missing' };
+    /* First run, or the group in hub-config.js changed: download everything, fit this phone's own games
+     * into it, then upload them. Nothing is saved until the download has worked, so it is safe to retry. */
+    function join() {
+      if (joining) return joining;
+      var pod = config().group;
+      setStatus('syncing');
+      joining = pullSince(pod, null).then(function (res) {
         var remote = { players: [], decks: [], games: [] }, shadow = {};
         res.items.forEach(function (r) {
           if (!KINDS[r.kind]) return;
@@ -328,16 +300,17 @@
           ['players', 'decks', 'games'].forEach(function (k) { remote[k] = remote[k].concat(add[k]); });
           if (opts.onRemap) opts.onRemap(add.playerIds, add.deckIds);
         }
-        st = { pod: pod, name: String(meta.data.name || ''), cursor: res.cursor, shadow: shadow, tombs: {}, last: Date.now() };
+        st = { pod: pod, cursor: res.cursor, shadow: shadow, tombs: {} };
         save();
         opts.write(remote);
-        return self.sync().then(function () { return { ok: true }; });
-      }).catch(function (e) { return { ok: false, reason: e.offline ? 'offline' : 'server' }; });
-    };
-    self.leave = function () { st = null; save(); clearTimeout(timer); setStatus('idle'); };
+        joining = null;
+        return self.sync();
+      }).catch(function (e) { joining = null; fail(e); });
+      return joining;
+    }
 
     self.start = function (everyMs) {
-      function go() { if (st && document.visibilityState !== 'hidden') self.sync(); }
+      function go() { if (document.visibilityState !== 'hidden') self.sync(); }
       window.addEventListener('online', go);
       document.addEventListener('visibilitychange', go);
       setInterval(go, everyMs || 60000);
@@ -357,5 +330,5 @@
     return { games: games, decks: decks, players: d.players.filter(function (p) { return real[p.id] || !sample[p.id]; }) };
   }
 
-  window.ScoopHub = { Hub: Hub, configured: configured, parseCode: parseCode, reconcile: reconcile, remapSeats: remapSeats };
+  window.ScoopHub = { Hub: Hub, configured: configured, reconcile: reconcile, remapSeats: remapSeats };
 })();

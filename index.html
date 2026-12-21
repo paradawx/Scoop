@@ -125,9 +125,6 @@ h1, h2, h3 { text-wrap: balance; line-height: 1.15; }
 .sync[data-mode="cloud"]::before { background: var(--good); }
 .sync { cursor: pointer; font-family: inherit; min-height: 32px; }
 .sync:disabled { cursor: default; color: var(--muted); }
-.hub-code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 0.95rem; overflow-wrap: anywhere; user-select: all; }
-.hub-err { color: var(--danger); font-weight: 600; }
-.hub-err:empty { display: none; }
 .views { flex: 1; min-height: 0; position: relative; }
 .view { position: absolute; inset: 0; overflow-y: auto; overflow-x: hidden; padding-block: 8px 20px; -webkit-overflow-scrolling: touch; }
 .view[hidden] { display: none; }
@@ -1501,7 +1498,7 @@ html:has(#view-play:not([hidden])) .app-head { display: none; }
     }).catch(function () { /* stay on device storage */ });
   }
 
-  /* ---------- shared stats hub (hub.js): one store for the whole group ---------- */
+  /* ---------- shared stats hub (hub.js): one store for every phone ---------- */
   function hubRemoved(kind, id) { if (App.hub) App.hub.removed(kind, id); }
   function initHub() {
     var SH = window.ScoopHub;
@@ -3192,7 +3189,7 @@ html:has(#view-play:not([hidden])) .app-head { display: none; }
     var del = h('button.btn.btn-danger', { type: 'button', onclick: function () {
       App.ui.confirm({
         title: 'Remove ' + p.name + '?',
-        body: 'They leave the roster and their decks become ownerless. Finished games keep the name.',
+        body: 'They leave the roster' + (App.hub ? ' on every phone' : '') + ' and their decks become ownerless. Finished games keep the name.',
         okLabel: 'Remove player', danger: true
       }).then(function (ok) { if (!ok) return; App.removePlayer(id); s.close(); App.ui.toast('Player removed'); });
     } }, 'Remove player');
@@ -3433,14 +3430,7 @@ html:has(#view-play:not([hidden])) .app-head { display: none; }
     var kids = [];
     var logBtn = h('button.btn.btn-primary', { type: 'button', onclick: openLog }, 'Log a game');
     kids.push(h('div.st-top', {}, h('h2.section-title', {}, 'Stats'), logBtn));
-    if (App.hub) {
-      kids.push(App.hub.connected()
-        ? h('div.row', {}, h('a.btn', { href: App.statsUrl(), target: '_blank', rel: 'noopener' }, 'Open full stats'),
-            h('button.btn', { type: 'button', onclick: App.openHub }, 'Invite'))
-        : h('div.item', {}, h('div.item-main', {}, h('div.item-title', {}, 'Share stats with your group'),
-            h('div.item-sub', {}, 'Right now these games are only on this phone.')),
-            h('button.btn.btn-primary.btn-sm', { type: 'button', onclick: App.openHub }, 'Set up')));
-    }
+    if (App.hub) kids.push(h('div.row', {}, h('a.btn', { href: App.statsUrl(), target: '_blank', rel: 'noopener' }, 'Open full stats')));
 
     if (!all.length) {
       kids.push(h('div.empty', {},
@@ -3652,7 +3642,7 @@ html:has(#view-play:not([hidden])) .app-head { display: none; }
     });
     var sheet;
     var del = h('button.btn.btn-danger', { type: 'button', onclick: function () {
-      App.ui.confirm({ title: 'Delete this game?', body: 'It will be removed from all stats. This cannot be undone.', okLabel: 'Delete game', danger: true }).then(function (ok) {
+      App.ui.confirm({ title: 'Delete this game?', body: 'It will be removed from the stats' + (App.hub ? ' on every phone' : '') + '. This cannot be undone.', okLabel: 'Delete game', danger: true }).then(function (ok) {
         if (!ok) return;
         App.deleteGame(id); sheet.close(); App.ui.toast('Game deleted');
       });
@@ -3818,7 +3808,7 @@ html:has(#view-play:not([hidden])) .app-head { display: none; }
   Array.prototype.forEach.call(document.querySelectorAll('.tab'), function (b) {
     b.addEventListener('click', function () { App.show(b.getAttribute('data-tab')); });
   });
-  window.addEventListener('hashchange', function () { if (!takeInvite()) show(location.hash.slice(1)); });
+  window.addEventListener('hashchange', function () { show(location.hash.slice(1)); });
 
   function hubLabel() {
     var hub = App.hub, n = hub.pending();
@@ -3829,92 +3819,48 @@ html:has(#view-play:not([hidden])) .app-head { display: none; }
   function renderSync() {
     var el = document.getElementById('sync');
     if (!el) return;
-    var shared = App.hub && App.hub.connected();
+    var shared = !!App.hub;
     var ok = shared ? (App.hub.status === 'ok' || App.hub.status === 'syncing' || App.hub.status === 'idle') : App.storage === 'cloud';
     el.setAttribute('data-mode', ok ? 'cloud' : 'device');
     var label = shared ? hubLabel() : App.storage === 'cloud' ? 'Saved online' : 'This device';
     el.textContent = '';
     el.appendChild(App.h('span.sync-text', label));
-    el.setAttribute('aria-label', App.hub ? label + '. Shared stats settings' : label);
+    el.setAttribute('aria-label', App.hub ? label + '. Shared stats status' : label);
     el.disabled = !App.hub;
     el.title = App.storageNote || (App.storage === 'cloud'
       ? 'Players, decks and finished games are also stored in the shared database.'
       : 'Data is stored in this browser. Use Export on the Roster tab to keep a backup.');
   }
   App.on('hub', renderSync);
+  App.on('change', renderSync);
   document.getElementById('sync').addEventListener('click', function () { App.openHub(); });
 
   /* ---------- shared stats sheet ---------- */
   function appBase() { return location.origin + location.pathname.replace(/[^\/]*$/, ''); }
-  App.statsUrl = function () { return appBase() + 'stats/#group=' + App.hub.code(); };
-  var JOIN_ERRORS = {
-    code: 'That is not a full group code. Paste the whole code or invite link.',
-    missing: 'No group uses that code. Check it with whoever sent it.',
-    offline: 'Could not reach the internet. Try again when you are connected.',
-    server: 'The shared stats store did not accept that. Try again in a minute.'
-  };
-  App.openHub = function (code) {
+  App.statsUrl = function () { return appBase() + 'stats/'; };
+  App.openHub = function () {
     if (!App.hub) return;
-    var h = App.h, sheet, box = h('div.stack'), off;
+    var h = App.h, box = h('div.stack'), off;
     function draw() {
-      box.textContent = '';
-      (App.hub.connected() ? connectedView() : setupView(typeof code === 'string' ? code : '')).forEach(function (n) { box.appendChild(n); });
-    }
-    function connectedView() {
-      var hub = App.hub, n = hub.pending(), link = appBase() + '#join=' + hub.code();
+      var hub = App.hub, n = hub.pending(), waiting = n ? ' ' + n + ' change' + (n === 1 ? '' : 's') + ' waiting to upload.' : '';
       var state = {
-        offline: 'Offline. ' + (n ? n + ' change' + (n === 1 ? '' : 's') + ' will upload when you reconnect.' : 'Showing the last stats this phone downloaded.'),
-        denied: 'The shared store is refusing this app. Its rules may not be set up.',
-        busy: 'The shared store has hit its daily limit. Games are safe on this phone and will upload later.',
-        error: 'Could not sync. Games are safe on this phone and it will keep trying.',
+        offline: 'Offline.' + (waiting || ' Showing the last stats this phone downloaded.'),
+        denied: 'The shared stats are refusing this app right now.' + waiting,
+        busy: 'The shared stats hit their daily limit. Games are safe on this phone.' + waiting,
+        error: 'Could not sync. It will keep trying.' + waiting,
         syncing: 'Syncing\u2026'
       }[hub.status] || 'Up to date.';
-      return [
-        h('p', h('b', hub.groupName()), h('br'), h('span.muted', state)),
-        h('a.btn.btn-primary', { href: App.statsUrl(), target: '_blank', rel: 'noopener' }, 'Open full stats'),
-        h('div.stack-sm', h('h3.label', 'Invite someone'),
-          h('p.small.muted', 'Send them the link. If they keep Scoop on their Home Screen, they should open its Stats tab, tap Set up, and paste the link or code there.'),
-          h('div.hub-code', hub.code()),
-          h('div.row', h('button.btn.btn-sm', { type: 'button', onclick: function () { App.ui.copy(link); } }, 'Copy invite link'),
-            h('button.btn.btn-sm', { type: 'button', onclick: function () { App.ui.copy(hub.code()); } }, 'Copy code'))),
-        h('p.small.muted', 'Anyone with the code can see, add and delete games for the group, so only share it with people you play with.'),
+      box.replaceChildren(
+        h('p', h('b', state)),
+        h('p.muted', 'Players, decks and finished games upload by themselves, and every phone with Scoop shows the same stats. Anyone with the app or the stats site can see them.'),
         h('div.row.between',
-          h('button.btn.btn-sm.btn-ghost', { type: 'button', onclick: function () {
-            App.ui.confirm({ title: 'Leave this group?', body: 'This phone keeps the stats it has now, but new games will only be saved here.' + (n ? ' ' + n + ' change' + (n === 1 ? ' has' : 's have') + ' not uploaded yet.' : ''), okLabel: 'Leave group', danger: true })
-              .then(function (ok) { if (ok) { hub.leave(); sheet.close(); } });
-          } }, 'Leave group'),
-          h('button.btn.btn-sm', { type: 'button', onclick: function () { hub.sync(); } }, 'Sync now'))
-      ];
-    }
-    function setupView(pre) {
-      var err = h('p.hub-err', { role: 'alert' });
-      var codeIn = h('input.input', { type: 'text', id: 'hub-code', value: pre, placeholder: 'Paste the code or invite link', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false' });
-      var nameIn = h('input.input', { type: 'text', id: 'hub-name', maxlength: 40, placeholder: 'Friday night Commander', autocomplete: 'off' });
-      var joinBtn = h('button.btn.btn-primary', { type: 'button', onclick: function () { go(App.hub.join(codeIn.value), 'Joined '); } }, 'Join group');
-      var newBtn = h('button.btn', { type: 'button', onclick: function () { go(App.hub.create(nameIn.value).catch(function (e) { return { ok: false, reason: e.offline ? 'offline' : 'server' }; }), 'Started '); } }, 'Start a group');
-      function go(p, word) {
-        err.textContent = ''; joinBtn.disabled = newBtn.disabled = true;
-        p.then(function (res) {
-          joinBtn.disabled = newBtn.disabled = false;
-          if (!res.ok) { err.textContent = JOIN_ERRORS[res.reason]; return; }
-          App.ui.toast(word + App.hub.groupName()); draw();
-        });
-      }
-      return [
-        h('p', 'Put everyone\'s games in one place, whoever was tracking that night. The games already on this phone are added too, and players and decks with the same name are matched up.'),
-        h('div.field', h('label', { 'for': 'hub-code' }, 'Join your group'), codeIn),
-        h('div.row.end', joinBtn), err,
-        h('div.field', h('label', { 'for': 'hub-name' }, 'Or start a new one'), nameIn),
-        h('div.row.end', newBtn),
-        h('p.small.muted', 'Player names, decks and results are stored online with Google Firebase once you join. ', h('a', { href: 'privacy.html', target: '_blank', rel: 'noopener' }, 'Privacy policy'))
-      ];
+          h('button.btn', { type: 'button', onclick: function () { hub.sync(); } }, 'Sync now'),
+          h('a.btn.btn-primary', { href: App.statsUrl(), target: '_blank', rel: 'noopener' }, 'Open full stats')));
     }
     draw();
-    off = App.on('hub', function () { if (App.hub.connected()) draw(); });
-    sheet = App.ui.openSheet({ title: 'Shared stats', content: box, onClose: function () { off(); } });
+    off = App.on('hub', draw);
+    App.ui.openSheet({ title: 'Shared stats', content: box, onClose: function () { off(); } });
   };
-
-  App.on('storage', renderSync);
 
   /* "Try sample data" shows only while the app is completely empty. */
   var demoBtn = document.getElementById('demo');
@@ -4001,9 +3947,9 @@ html:has(#view-play:not([hidden])) .app-head { display: none; }
       h('div.stack-sm',
         h('h3.label', 'Your data'),
         h('p.small', inStore
-          ? (App.hub && App.hub.connected()
-            ? 'Players, decks and finished games are shared with your group and stored online with Google Firebase, with a copy on this device so it works offline. Scoop has no accounts, no ads and no tracking.'
-            : 'Everything you enter (players, decks, games) is saved on this device only, unless you join a group to share stats. Scoop has no accounts, no ads and no tracking, and it works offline. Use Export on the Roster tab to keep a backup.')
+          ? (App.hub
+            ? 'Players, decks and finished games are uploaded to one shared set of stats, stored online with Google Firebase. Anyone with the app or the stats site can see and change them. A copy stays on this device so it works offline. Scoop has no accounts, no ads and no tracking.'
+            : 'Everything you enter (players, decks, games) is saved on this device only. Scoop has no accounts, no ads and no tracking, and it works offline. Use Export on the Roster tab to keep a backup.')
           : 'Players, decks and finished games are saved in this browser, and in the shared database where this page offers one. Use Export on the Roster tab to keep a backup.')),
       h('div.stack-sm',
         h('h3.label', 'Unofficial fan content'),
@@ -4020,20 +3966,7 @@ html:has(#view-play:not([hidden])) .app-head { display: none; }
   App.initCloud();
   renderSync();
   App.emit('storage', App.storage);
-  /* an invite link: #join=CODE. Ask first, because joining uploads the games on this phone. */
-  function takeInvite() {
-    var m = /^#join=(.+)$/.exec(location.hash);
-    if (!m) return false;
-    history.replaceState(null, '', location.pathname + location.search);
-    show('play');
-    if (!App.hub) return true;
-    if (App.hub.connected() && App.hub.code() !== window.ScoopHub.parseCode(m[1])) {
-      App.ui.toast('This phone is already in a group. Leave it first to join another.');
-    }
-    App.openHub(m[1]);
-    return true;
-  }
-  if (!takeInvite()) show(location.hash.slice(1) || 'play');
+  show(location.hash.slice(1) || 'play');
 })();
 </script>
 <script>if('serviceWorker' in navigator && /^https?:$/.test(location.protocol)){window.addEventListener('load',function(){navigator.serviceWorker.register('sw.js').catch(function(){});});}</script>
