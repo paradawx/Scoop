@@ -1162,6 +1162,7 @@ html:has(#view-play:not([hidden])) .app-head { display: none; }
 <script>window.SCOOP_PLAY=true;</script>
 <script src="hub-config.js"></script>
 <script src="hub.js"></script>
+<script src="back.js"></script>
 </head>
 <body>
 <div class="app">
@@ -1662,6 +1663,7 @@ html:has(#view-play:not([hidden])) .app-head { display: none; }
       if (closed) return; closed = true;
       document.removeEventListener('keydown', onKey, true);
       backdrop.remove();
+      backClosed();
       openSheets--;
       if (!openSheets) document.documentElement.classList.remove('sheet-open', 'kb-open');
       if (prevFocus && prevFocus.focus) { try { prevFocus.focus(); } catch (e) { /* ignore */ } }
@@ -1672,6 +1674,7 @@ html:has(#view-play:not([hidden])) .app-head { display: none; }
     backdrop.addEventListener('pointerdown', function (e) { if (e.target === backdrop) close(); });
     document.addEventListener('keydown', onKey, true);
     document.body.appendChild(backdrop);
+    var backClosed = window.BackButton.opened(function () { close(); });
     openSheets++;
     document.documentElement.classList.add('sheet-open');
     var first = sheet.querySelector('input, select, textarea, button:not(.icon-btn)') || closeBtn;
@@ -3891,7 +3894,7 @@ html:has(#view-play:not([hidden])) .app-head { display: none; }
     App.emit('tab', tab);
   }
   App.show = function (tab) {
-    if (location.hash.slice(1) !== tab) location.hash = tab; else show(tab);
+    if (location.hash.slice(1) === tab || window.BackButton.replace('#' + tab)) show(tab); else location.hash = tab;
   };
 
   Array.prototype.forEach.call(document.querySelectorAll('.tab'), function (b) {

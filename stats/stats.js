@@ -405,7 +405,11 @@
     hub.touch();
     return kept;
   }
-  function go(hash) { if (location.hash === hash) render(); else location.hash = hash; }
+  function go(hash) {
+    if (location.hash === hash) render();
+    else if (window.BackButton.replace(hash)) { render(); scrollTo(0, 0); }
+    else location.hash = hash;
+  }
 
   function dialog(title, fields, okLabel, onSave) {
     var err = h('p.err', { role: 'alert' });
@@ -432,6 +436,7 @@
     }
     document.body.appendChild(d);
     d.showModal();
+    d.addEventListener('close', window.BackButton.opened(function () { d.close(); }));
     return { button: d.querySelector('[type=submit]'), clear: function () { err.textContent = ''; } };
   }
   function field(label, input) { return h('label.field', {}, h('span', {}, label), input); }
