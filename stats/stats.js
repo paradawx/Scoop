@@ -404,6 +404,20 @@
       d.close();
     } }, h('h2', {}, title), fields, err, h('div.actions', {}, h('button.btn', { type: 'button', onclick: function () { d.close(); } }, 'Cancel'), h('button.btn.btn-primary', { type: 'submit' }, okLabel))));
     d.addEventListener('close', function () { d.remove(); });
+    /* keep the form inside the part of the screen a phone keyboard leaves free */
+    var vv = window.visualViewport;
+    function fit() {
+      var kb = vv.scale < 1.1 && innerHeight - vv.height > 100, a = document.activeElement;
+      d.classList.toggle('kb', kb);
+      d.style.top = kb ? vv.offsetTop + 8 + 'px' : '';
+      d.style.maxHeight = kb ? vv.height - 16 + 'px' : '';
+      if (kb && a && d.contains(a)) d.scrollTop += a.getBoundingClientRect().top - d.getBoundingClientRect().top - 60;
+    }
+    if (vv) {
+      vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit);
+      d.addEventListener('focusin', function () { setTimeout(fit, 60); });
+      d.addEventListener('close', function () { vv.removeEventListener('resize', fit); vv.removeEventListener('scroll', fit); });
+    }
     document.body.appendChild(d);
     d.showModal();
     return { button: d.querySelector('[type=submit]'), clear: function () { err.textContent = ''; } };
