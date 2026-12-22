@@ -1,8 +1,7 @@
-/* Scoop service worker: cache the whole app so it works offline. Change the cache name whenever any listed file changes, hub-config.js included, or phones keep the old one. */
-var CACHE = 'scoop-hub-9';
+/* Scoop service worker: cache the whole app so it works offline. Cache name changes with every build. */
+var CACHE = 'scoop-998167580d';
 var URLS = [
   "./",
-  "back.js",
   "commanders.json",
   "fonts/barlow-condensed-latin-500-normal.woff2",
   "fonts/barlow-condensed-latin-600-normal.woff2",
@@ -17,8 +16,6 @@ var URLS = [
   "fonts/inter-latin-500-normal.woff2",
   "fonts/inter-latin-600-normal.woff2",
   "fonts/inter-latin-700-normal.woff2",
-  "hub-config.js",
-  "hub.js",
   "icons/apple-touch-icon.png",
   "icons/icon-192.png",
   "icons/icon-512.png",
@@ -26,30 +23,16 @@ var URLS = [
   "icons/icon-maskable-512.png",
   "index.html",
   "manifest.webmanifest",
-  "privacy.html",
-  "stats/",
-  "stats/index.html",
-  "stats/stats-core.js",
-  "stats/stats.js"
+  "privacy.html"
 ];
 
 self.addEventListener('install', function (e) {
-  e.waitUntil(caches.open(CACHE).then(function (c) { 
-    /* 'reload' skips the browser's own cache, which can hand back the previous version for a few minutes */
-    return c.addAll(URLS.map(function (u) { return new Request(u, { cache: 'reload' }); }));
-  }).then(function () { return self.skipWaiting(); }));
+  e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(URLS); }).then(function () { return self.skipWaiting(); }));
 });
 self.addEventListener('activate', function (e) {
-  var updated = false;
   e.waitUntil(caches.keys().then(function (keys) {
-    return Promise.all(keys.filter(function (k) { return k.indexOf('scoop-') === 0 && k !== CACHE; }).map(function (k) { updated = true; return caches.delete(k); }));
-  }).then(function () { return self.clients.claim(); }).then(function () {
-    /* Anything already open is still the old version: reload it. A game in progress is saved and comes back. */
-    if (!updated) return;
-    return self.clients.matchAll({ type: 'window' }).then(function (list) {
-      list.forEach(function (c) { if (c.navigate) c.navigate(c.url).catch(function () { /* it updates on the next open */ }); });
-    });
-  }));
+    return Promise.all(keys.filter(function (k) { return k.indexOf('scoop-') === 0 && k !== CACHE; }).map(function (k) { return caches.delete(k); }));
+  }).then(function () { return self.clients.claim(); }));
 });
 self.addEventListener('fetch', function (e) {
   var req = e.request;

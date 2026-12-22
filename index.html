@@ -123,8 +123,6 @@ h1, h2, h3 { text-wrap: balance; line-height: 1.15; }
 .sync { font-size: 0.78rem; color: var(--muted); display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px; background: var(--surface); }
 .sync::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
 .sync[data-mode="cloud"]::before { background: var(--good); }
-.sync { cursor: pointer; font-family: inherit; min-height: 32px; }
-.sync:disabled { cursor: default; color: var(--muted); }
 .views { flex: 1; min-height: 0; position: relative; }
 .view { position: absolute; inset: 0; overflow-y: auto; overflow-x: hidden; padding-block: 8px 20px; -webkit-overflow-scrolling: touch; }
 .view[hidden] { display: none; }
@@ -213,10 +211,6 @@ table.t tr:last-child td { border-bottom: 0; }
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 .sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px max(16px, env(safe-area-inset-left, 0px)) 8px; }
-/* phone keyboard open: the sheet lives in the part of the screen that is still visible (set in ui.openSheet) */
-html.kb-open .sheet-backdrop { top: var(--vv-top); bottom: auto; height: var(--vv-h); }
-html.kb-open .sheet-backdrop .sheet { max-height: 100%; }
-html.kb-open .sheet-head { padding-block: 6px; }
 .sheet-title { font-family: var(--font-display); font-size: 1.5rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em; }
 .sheet-body { padding: 4px max(16px, env(safe-area-inset-left, 0px)) 18px; overflow-y: auto; min-height: 0; }
 @media (min-width: 700px) {
@@ -745,6 +739,8 @@ html:has(#view-play:not([hidden])) .app-head { display: none; }
 :root:root:root .lf-setup-top .lf-setbrand { margin: 0; flex: 0 0 auto; }
 @media (max-width: 520px) and (min-height: 521px) { :root:root:root .lf-setup-top .seg { flex: 1 1 100%; order: 2; } }
 
+.lf-hub-pass { touch-action: none; }
+
 /* Roster tab */
 .ro-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
 .ro-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
@@ -763,9 +759,6 @@ html:has(#view-play:not([hidden])) .app-head { display: none; }
 .ro-colors .chip { min-height: 44px; }
 .ro-newplayer { display: flex; gap: 8px; margin-top: 6px; }
 .ro-newplayer .input { flex: 1; }
-.ro-group { margin-top: 18px; }
-.ro-group .ro-h { margin-bottom: 8px; overflow-wrap: anywhere; }
-.ro-count { margin-left: 8px; font-family: var(--font-body, inherit); font-size: 0.8rem; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--muted); }
 .ro-h { font-family: var(--font-display); font-size: 1.1rem; font-weight: 700; letter-spacing: 0.03em; text-transform: uppercase; }
 .ro-backup { margin-top: 28px; padding-top: 14px; border-top: 1px solid var(--line); }
 .ro-backup p { margin-bottom: 8px; }
@@ -1160,9 +1153,6 @@ html:has(#view-play:not([hidden])) .app-head { display: none; }
 :root[data-look="sticker"] .lf-opt-choice { background: #fff; border: var(--bw) solid var(--ink); box-shadow: var(--sh-sm); }
 </style>
 <script>window.SCOOP_PLAY=true;</script>
-<script src="hub-config.js"></script>
-<script src="hub.js"></script>
-<script src="back.js"></script>
 </head>
 <body>
 <div class="app">
@@ -1171,7 +1161,7 @@ html:has(#view-play:not([hidden])) .app-head { display: none; }
     <div class="row" style="flex-wrap:nowrap">
       <button class="btn btn-sm" id="demo" type="button" hidden>Sample data</button>
       <button class="btn btn-sm" id="look" type="button" aria-label="Change the look of the app">Look</button>
-      <button class="sync" id="sync" type="button" data-mode="device" title="">This device</button>
+      <div class="sync" id="sync" data-mode="device" title="">This device</div>
     </div>
   </header>
   <main class="views">
@@ -1199,7 +1189,6 @@ html:has(#view-play:not([hidden])) .app-head { display: none; }
  *  deck:   { id, name, commander, colors: ['W','U','B','R','G'] subset, ownerId|null, notes, createdAt }
  *  game:   { id, at (ms epoch), durationMs|null, format: 'commander'|'other', startLife,
  *            winner: seat index (number) or -1 for a draw / no winner,
- *            firstSeat: seat index that went first or null, rounds: rounds played or null (absent on older games),
  *            seats: [ { playerId|null, name, deckId|null, deckName, life, poison,
  *                       eliminated (bool), cmdrTaken: { "<fromSeatIdx>": n } } ] }
  *  session (a game in progress, this device only):
@@ -1280,12 +1269,11 @@ html:has(#view-play:not([hidden])) .app-head { display: none; }
     renamePlayer: function (id, name) {
       var p = App.player(id); name = String(name || '').trim();
       if (!p || !name) return;
-      p.name = name; tidy(); saveRoster();
+      p.name = name; saveRoster();
     },
     removePlayer: function (id) {
       App.data.players = App.data.players.filter(function (p) { return p.id !== id; });
       App.data.decks.forEach(function (d) { if (d.ownerId === id) d.ownerId = null; });
-      hubRemoved('player', id);
       saveRoster();
     },
     addDeck: function (info) {
@@ -1300,19 +1288,16 @@ html:has(#view-play:not([hidden])) .app-head { display: none; }
         createdAt: Date.now()
       };
       App.data.decks.push(d);
-      var ids = tidy();
       saveRoster();
-      return App.deck((ids && ids[d.id]) || d.id);      // the deck they already had, if this was a repeat
+      return d;
     },
     updateDeck: function (id, patch) {
       var d = App.deck(id); if (!d) return;
       Object.keys(patch || {}).forEach(function (k) { if (k !== 'id') d[k] = patch[k]; });
-      tidy();
       saveRoster();
     },
     removeDeck: function (id) {
       App.data.decks = App.data.decks.filter(function (d) { return d.id !== id; });
-      hubRemoved('deck', id);
       saveRoster();
     },
 
@@ -1322,7 +1307,6 @@ html:has(#view-play:not([hidden])) .app-head { display: none; }
       if (!game.id) game.id = uid();
       if (!game.at) game.at = Date.now();
       App.data.games.push(game);
-      tidy();
       lsSet(KEYS.games, App.data.games);
       cloudPutGame(game);
       App.emit('change', { kind: 'games' });
@@ -1332,7 +1316,6 @@ html:has(#view-play:not([hidden])) .app-head { display: none; }
       App.data.games = App.data.games.filter(function (g) { return g.id !== id; });
       lsSet(KEYS.games, App.data.games);
       cloudDeleteGame(id);
-      hubRemoved('game', id);
       App.emit('change', { kind: 'games' });
     },
 
@@ -1398,8 +1381,6 @@ html:has(#view-play:not([hidden])) .app-head { display: none; }
       /* merges by id; never deletes anything. Returns counts added. */
       var added = { players: 0, decks: 0, games: 0 };
       if (!obj || typeof obj !== 'object') return added;
-      /* a backup from another phone has its own ids for the same people and decks: match them by name */
-      if (window.ScoopHub) obj = window.ScoopHub.reconcile(App.data, obj);
       function merge(list, incoming, key) {
         (incoming || []).forEach(function (item) {
           if (item && item.id && !list.some(function (x) { return x.id === item.id; })) { list.push(item); added[key]++; }
@@ -1509,52 +1490,9 @@ html:has(#view-play:not([hidden])) .app-head { display: none; }
     }).catch(function () { /* stay on device storage */ });
   }
 
-  /* ---------- shared stats hub (hub.js): one store for every phone ---------- */
-  /* fold repeated players and decks into one; returns replaced deck id -> kept deck id */
-  function tidy() {
-    if (!window.ScoopHub || (window.claude && window.claude.use)) return null;
-    var r = window.ScoopHub.dedupe(App.data);
-    if (!r.changed) return null;
-    App.data.players.forEach(function (p) { if (r.playerIds[p.id]) hubRemoved('player', p.id); });
-    App.data.decks.forEach(function (d) { if (r.deckIds[d.id]) hubRemoved('deck', d.id); });
-    App.data.players = r.players; App.data.decks = r.decks; App.data.games = r.games;
-    lsSet(KEYS.roster, { players: r.players, decks: r.decks });
-    lsSet(KEYS.games, r.games);
-    remapped(r.playerIds, r.deckIds);
-    return r.deckIds;
-  }
-  function remapped(players, decks) {
-    if (App.session) { window.ScoopHub.remapSeats(App.session.seats, players, decks); App.saveSession(); }
-    App.emit('remap', { players: players, decks: decks });
-  }
-  function hubRemoved(kind, id) { if (App.hub) App.hub.removed(kind, id); }
-  function initHub() {
-    var SH = window.ScoopHub;
-    if (!SH || !SH.configured() || (window.claude && window.claude.use)) return;
-    App.hub = new SH.Hub({
-      key: 'scoop.hub.v1',
-      read: function () { return App.data; },
-      write: function (d) {
-        App.data.players = d.players; App.data.decks = d.decks; App.data.games = d.games;
-        lsSet(KEYS.roster, { players: d.players, decks: d.decks });
-        lsSet(KEYS.games, d.games);
-        tidy();
-        App.emit('change', { kind: 'all', remote: true });
-      },
-      onRemap: remapped,
-      onStatus: function (hub) {
-        setStorage(hub.connected() ? 'cloud' : 'device');
-        App.emit('hub', hub.status);
-      }
-    });
-    if (App.hub.connected()) setStorage('cloud');
-    App.on('change', function (e) { if (!e || !e.remote) App.hub.touch(); });
-    App.hub.start(15000);
-  }
-
   window.App = App;
   window.Modules = window.Modules || {};
-  App.initCloud = function () { initCloud(); initHub(); };
+  App.initCloud = initCloud;
 })();
 
 ;
@@ -1624,31 +1562,6 @@ html:has(#view-play:not([hidden])) .app-head { display: none; }
   /* ---------- sheet (modal bottom sheet on phones, centred dialog on wide screens) ---------- */
   /* const s = App.ui.openSheet({ title, content: Node, onClose }); s.close(); s.body is the content node */
   var openSheets = 0;
-  /* The keyboard covers the page instead of shrinking it (always on iPhone, usually on Android), so measure what
-   * is left, fit the sheet into that, and bring the field being typed in near the top of it. */
-  function fitKeyboard() {
-    var vv = window.visualViewport, root = document.documentElement;
-    if (vv) {
-      var open = openSheets > 0 && vv.scale < 1.1 && window.innerHeight - vv.height > 100;
-      root.classList.toggle('kb-open', open);
-      root.style.setProperty('--vv-top', vv.offsetTop + 'px');
-      root.style.setProperty('--vv-h', vv.height + 'px');
-    }
-    showField();
-  }
-  function showField() {
-    var a = document.activeElement, body = a && a.closest && a.closest('.sheet-body');
-    if (!body || !/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return;
-    var f = a.getBoundingClientRect(), b = body.getBoundingClientRect();
-    if (f.top >= b.top + 24 && f.bottom <= b.bottom - 24) return;
-    body.scrollTop += f.top - b.top - 48;      // leaves room for its label above and suggestions below
-  }
-  if (window.visualViewport) {
-    window.visualViewport.addEventListener('resize', fitKeyboard);
-    window.visualViewport.addEventListener('scroll', fitKeyboard);
-  }
-  window.addEventListener('resize', fitKeyboard);
-  document.addEventListener('focusin', function () { if (openSheets) setTimeout(showField, 60); });
   ui.openSheet = function (opts) {
     opts = opts || {};
     var prevFocus = document.activeElement;
@@ -1663,9 +1576,8 @@ html:has(#view-play:not([hidden])) .app-head { display: none; }
       if (closed) return; closed = true;
       document.removeEventListener('keydown', onKey, true);
       backdrop.remove();
-      backClosed();
       openSheets--;
-      if (!openSheets) document.documentElement.classList.remove('sheet-open', 'kb-open');
+      if (!openSheets) document.documentElement.classList.remove('sheet-open');
       if (prevFocus && prevFocus.focus) { try { prevFocus.focus(); } catch (e) { /* ignore */ } }
       if (opts.onClose) opts.onClose(result);
     }
@@ -1674,7 +1586,6 @@ html:has(#view-play:not([hidden])) .app-head { display: none; }
     backdrop.addEventListener('pointerdown', function (e) { if (e.target === backdrop) close(); });
     document.addEventListener('keydown', onKey, true);
     document.body.appendChild(backdrop);
-    var backClosed = window.BackButton.opened(function () { close(); });
     openSheets++;
     document.documentElement.classList.add('sheet-open');
     var first = sheet.querySelector('input, select, textarea, button:not(.icon-btn)') || closeBtn;
@@ -1849,8 +1760,6 @@ html:has(#view-play:not([hidden])) .app-head { display: none; }
     }
 
     App.on('session', render);
-    /* a player or deck chosen for a seat turned out to be a repeat: keep the seat on the one that stayed */
-    App.on('remap', function (m) { if (setup) window.ScoopHub.remapSeats(setup.seats, m.players, m.decks); });
     App.on('change', render);
     root.addEventListener('focusout', function () {
       if (deferred) { deferred = false; setTimeout(render, 300); }
@@ -1882,7 +1791,7 @@ html:has(#view-play:not([hidden])) .app-head { display: none; }
         custom: preset ? '' : String(life),
         seats: seats,
         guestsOnly: false,
-        table: last.table != null ? !!last.table : wideScreen()
+        table: true   // new games default to seats facing each player
       };
     }
 
@@ -1988,16 +1897,7 @@ html:has(#view-play:not([hidden])) .app-head { display: none; }
         list.appendChild(h('button.item.lk-opt', { type: 'button', 'aria-pressed': String(!seat.deckId), onclick: function () { seat.deckId = ''; changed(); } },
           h('div.item-main', h('div.item-title', 'No deck'), h('div.item-sub', 'Guest deck or not recorded'))));
         if (owned.length) { list.appendChild(h('span.label', 'Their decks')); owned.forEach(function (d) { list.appendChild(deckRow(d)); }); }
-        /* everyone else's, under their owner's name, ownerless ones last */
-        var ownerOf = function (d) { var p = d.ownerId && App.player(d.ownerId); return p ? p.name : ''; }, last = null;
-        others.sort(function (a, b) {
-          var x = ownerOf(a), y = ownerOf(b);
-          return !x - !y || x.localeCompare(y) || a.name.localeCompare(b.name);
-        }).forEach(function (d) {
-          var o = ownerOf(d);
-          if (o !== last) { list.appendChild(h('span.label', o ? o + '\u2019s decks' : 'No owner')); last = o; }
-          list.appendChild(deckRow(d));
-        });
+        if (others.length) { list.appendChild(h('span.label', owned.length ? 'Other decks' : 'Decks')); others.forEach(function (d) { list.appendChild(deckRow(d)); }); }
         var deckField = h('div.field', h('span.label', 'Which deck?'), list);
         if (!App.data.decks.length) deckField.appendChild(h('div.small.muted', 'No decks yet. Add the first one above.'));
         body.appendChild(deckField);
@@ -2007,12 +1907,7 @@ html:has(#view-play:not([hidden])) .app-head { display: none; }
           h('button.btn.btn-primary', { type: 'button', onclick: function () { sheet.close(); } }, 'Done')));
       }
 
-      /* players and decks added on other phones show up while this is open, unless someone is typing */
-      var off = App.on('change', function (e) {
-        var a = document.activeElement;
-        if (e && e.remote && !(a && body.contains(a) && a.tagName === 'INPUT' && a.value)) build();
-      });
-      sheet = App.ui.openSheet({ title: 'Seat ' + (i + 1), content: body, onClose: function () { off(); } });
+      sheet = App.ui.openSheet({ title: 'Seat ' + (i + 1), content: body });
       build();
     }
 
@@ -2152,18 +2047,30 @@ html:has(#view-play:not([hidden])) .app-head { display: none; }
       var gameTimerEl = h('span.lf-hub-game', '0:00');   // the clock in the pill: game or turn time, per Options
       var clockLabel = h('small', 'Game');
       /* Tap passes the turn. Press and hold opens the game menu (options, finish, cancel). */
-      var holdT = null, held = false, downX = 0, downY = 0;
+      var holdT = null, held = false, downX = 0, downY = 0, armed = false, moved = 0;
       function endHold() { clearTimeout(holdT); holdT = null; }
+      /* The turn passes on pointer-up, not on click, so a finger that wobbles a little (or a browser that starts a scroll) can't swallow the tap. */
       var passBtn = h('button.lf-hub-pass', { type: 'button', 'aria-label': 'Pass the turn. Press and hold for the game menu.',
         onpointerdown: function (e) {
           if (e.pointerType === 'mouse' && e.button !== 0) return;
-          held = false; downX = e.clientX; downY = e.clientY; endHold();
-          holdT = setTimeout(function () { holdT = null; held = true; buzz(); hubSheet(); }, 520);
+          held = false; armed = true; moved = 0; downX = e.clientX; downY = e.clientY; endHold();
+          try { e.currentTarget.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+          holdT = setTimeout(function () { holdT = null; held = true; armed = false; buzz(); hubSheet(); }, 520);
         },
-        onpointermove: function (e) { if (holdT && Math.hypot(e.clientX - downX, e.clientY - downY) > 14) endHold(); },
-        onpointerup: endHold, onpointercancel: endHold, onpointerleave: endHold,
+        onpointermove: function (e) {
+          if (!armed) return;
+          var d = Math.hypot(e.clientX - downX, e.clientY - downY);
+          if (d > moved) moved = d;
+          if (holdT && d > 14) endHold();
+        },
+        onpointerup: function () {
+          var fire = armed && !held && moved < 40;
+          armed = false; endHold();
+          if (fire && gopts(App.session).pass) passTurn();
+        },
+        onpointercancel: function () { armed = false; endHold(); },
         oncontextmenu: function (e) { e.preventDefault(); },
-        onclick: function () { if (held) { held = false; return; } if (gopts(App.session).pass) passTurn(); }
+        onclick: function (e) { if (e.detail === 0 && gopts(App.session).pass) passTurn(); }   // keyboard Enter / Space
       }, h('span.lf-hub-txt', roundEl, h('span.lf-hub-gl', clockLabel, gameTimerEl)),
          h('span.lf-hub-go', { 'aria-hidden': 'true' }, '\u25B6'));
       var hub = h('div.lf-hub.n' + n, passBtn);
@@ -2736,7 +2643,6 @@ html:has(#view-play:not([hidden])) .app-head { display: none; }
       var game = {
         id: App.uid(), at: Date.now(), durationMs: Date.now() - ses.startedAt,
         format: ses.format, startLife: ses.startLife, winner: winner,
-        firstSeat: typeof ses.firstSeat === 'number' ? ses.firstSeat : null, rounds: ses.round || null,
         seats: ses.seats.map(function (s) {
           return {
             playerId: s.playerId || null, name: s.name, deckId: s.deckId || null,
@@ -3227,32 +3133,20 @@ html:has(#view-play:not([hidden])) .app-head { display: none; }
       if (sortBy === 'rate') return (b.rec.rate - a.rec.rate) || (b.rec.games - a.rec.games) || a.d.name.localeCompare(b.d.name);
       return (b.d.createdAt || 0) - (a.d.createdAt || 0);
     });
-    /* one section per owner, by name, with ownerless decks last; the sort applies inside each section */
-    var groups = [], byOwner = {};
+    var list = h('div.list');
     decks.forEach(function (x) {
-      var owner = x.d.ownerId ? App.player(x.d.ownerId) : null, key = owner ? owner.id : '';
-      if (!byOwner[key]) groups.push(byOwner[key] = { owner: owner, decks: [] });
-      byOwner[key].decks.push(x);
-    });
-    groups.sort(function (a, b) { return !a.owner - !b.owner || a.owner.name.localeCompare(b.owner.name); });
-    groups.forEach(function (g) {
-      var list = h('div.list');
-      g.decks.forEach(function (x) { list.appendChild(deckCard(x)); });
-      frag.appendChild(h('section.ro-group', {},
-        h('h3.ro-h', {}, g.owner ? g.owner.name : 'No owner', h('span.ro-count', {}, plural(g.decks.length, 'deck'))),
-        list));
-    });
-  }
-
-  function deckCard(x) {
-    var d = x.d;
-    return (h('button.item.ro-card', { type: 'button', onclick: function () { openDeckDetail(d.id); } },
+      var d = x.d;
+      var owner = d.ownerId ? App.player(d.ownerId) : null;
+      list.appendChild(h('button.item.ro-card', { type: 'button', onclick: function () { openDeckDetail(d.id); } },
         h('div.item-main', {},
           h('div.ro-line', {}, h('span.item-title', {}, d.name), App.ui.pips(d.colors || [])),
           d.commander ? h('div.item-sub', {}, d.commander) : null,
+          h('div.item-sub', {}, owner ? 'Owner: ' + owner.name : 'No owner'),
           h('div.item-sub.ro-record', {}, recordText(x.rec)),
           playedByLine(x.pilots)),
         h('span.ro-chev', { 'aria-hidden': 'true' }, '\u203a')));
+    });
+    frag.appendChild(list);
   }
 
   /* ---------- players view ---------- */
@@ -3264,24 +3158,14 @@ html:has(#view-play:not([hidden])) .app-head { display: none; }
     function save() {
       var n = name.value.trim();
       if (!n) { name.focus(); return; }
-      var twin = App.data.players.find(function (q) { return q.id !== id && q.name.trim().toLowerCase() === n.toLowerCase(); });
-      if (!twin) { App.renamePlayer(id, n); App.ui.toast('Player renamed'); s.close(); return; }
-      var both = App.data.games.some(function (g) {
-        return [id, twin.id].every(function (x) { return g.seats.some(function (t) { return t.playerId === x; }); });
-      });
-      if (both) { App.ui.toast(p.name + ' and ' + twin.name + ' have played in the same game, so they cannot be merged.'); return; }
-      App.ui.confirm({
-        title: 'Merge with ' + twin.name + '?',
-        body: 'There is already a player called ' + twin.name + '. Their games and decks will be combined' + (App.hub ? ' on every phone' : '') + '. This cannot be undone.',
-        okLabel: 'Merge players'
-      }).then(function (ok) { if (!ok) return; App.renamePlayer(id, n); App.ui.toast('Players merged'); s.close(); });
+      App.renamePlayer(id, n); App.ui.toast('Player renamed'); s.close();
     }
     submitOnEnter(name, save);
     var played = decksOfPlayer(id), owned = ownedDecks(id);
     var del = h('button.btn.btn-danger', { type: 'button', onclick: function () {
       App.ui.confirm({
         title: 'Remove ' + p.name + '?',
-        body: 'They leave the roster' + (App.hub ? ' on every phone' : '') + ' and their decks become ownerless. Finished games keep the name.',
+        body: 'They leave the roster and their decks become ownerless. Finished games keep the name.',
         okLabel: 'Remove player', danger: true
       }).then(function (ok) { if (!ok) return; App.removePlayer(id); s.close(); App.ui.toast('Player removed'); });
     } }, 'Remove player');
@@ -3522,7 +3406,6 @@ html:has(#view-play:not([hidden])) .app-head { display: none; }
     var kids = [];
     var logBtn = h('button.btn.btn-primary', { type: 'button', onclick: openLog }, 'Log a game');
     kids.push(h('div.st-top', {}, h('h2.section-title', {}, 'Stats'), logBtn));
-    if (App.hub) kids.push(h('div.row', {}, h('a.btn', { href: App.statsUrl(), target: '_blank', rel: 'noopener' }, 'Open full stats')));
 
     if (!all.length) {
       kids.push(h('div.empty', {},
@@ -3734,7 +3617,7 @@ html:has(#view-play:not([hidden])) .app-head { display: none; }
     });
     var sheet;
     var del = h('button.btn.btn-danger', { type: 'button', onclick: function () {
-      App.ui.confirm({ title: 'Delete this game?', body: 'It will be removed from the stats' + (App.hub ? ' on every phone' : '') + '. This cannot be undone.', okLabel: 'Delete game', danger: true }).then(function (ok) {
+      App.ui.confirm({ title: 'Delete this game?', body: 'It will be removed from all stats. This cannot be undone.', okLabel: 'Delete game', danger: true }).then(function (ok) {
         if (!ok) return;
         App.deleteGame(id); sheet.close(); App.ui.toast('Game deleted');
       });
@@ -3865,7 +3748,6 @@ html:has(#view-play:not([hidden])) .app-head { display: none; }
       root = el;
       render();
       App.on('change', render);
-      App.on('storage', render);
     },
     aggregatePlayers: aggregatePlayers,
     aggregateDecks: aggregateDecks,
@@ -3894,7 +3776,7 @@ html:has(#view-play:not([hidden])) .app-head { display: none; }
     App.emit('tab', tab);
   }
   App.show = function (tab) {
-    if (location.hash.slice(1) === tab || window.BackButton.replace('#' + tab)) show(tab); else location.hash = tab;
+    if (location.hash.slice(1) !== tab) location.hash = tab; else show(tab);
   };
 
   Array.prototype.forEach.call(document.querySelectorAll('.tab'), function (b) {
@@ -3902,63 +3784,25 @@ html:has(#view-play:not([hidden])) .app-head { display: none; }
   });
   window.addEventListener('hashchange', function () { show(location.hash.slice(1)); });
 
-  function hubLabel() {
-    var hub = App.hub, n = hub.pending();
-    if (hub.status === 'offline') return n ? n + ' waiting' : 'Offline';
-    if (hub.status === 'denied' || hub.status === 'error' || hub.status === 'busy') return 'Not syncing';
-    return 'Shared';
-  }
   function renderSync() {
     var el = document.getElementById('sync');
     if (!el) return;
-    var shared = !!App.hub;
-    var ok = shared ? (App.hub.status === 'ok' || App.hub.status === 'syncing' || App.hub.status === 'idle') : App.storage === 'cloud';
-    el.setAttribute('data-mode', ok ? 'cloud' : 'device');
-    var label = shared ? hubLabel() : App.storage === 'cloud' ? 'Saved online' : 'This device';
+    el.setAttribute('data-mode', App.storage);
+    var label = App.storage === 'cloud' ? 'Saved online' : 'This device';
     el.textContent = '';
     el.appendChild(App.h('span.sync-text', label));
-    el.setAttribute('aria-label', App.hub ? label + '. Shared stats status' : label);
-    el.disabled = !App.hub;
+    el.setAttribute('aria-label', label);
     el.title = App.storageNote || (App.storage === 'cloud'
       ? 'Players, decks and finished games are also stored in the shared database.'
       : 'Data is stored in this browser. Use Export on the Roster tab to keep a backup.');
   }
-  App.on('hub', renderSync);
-  App.on('change', renderSync);
-  document.getElementById('sync').addEventListener('click', function () { App.openHub(); });
-
-  /* ---------- shared stats sheet ---------- */
-  function appBase() { return location.origin + location.pathname.replace(/[^\/]*$/, ''); }
-  App.statsUrl = function () { return appBase() + 'stats/'; };
-  App.openHub = function () {
-    if (!App.hub) return;
-    var h = App.h, box = h('div.stack'), off;
-    function draw() {
-      var hub = App.hub, n = hub.pending(), waiting = n ? ' ' + n + ' change' + (n === 1 ? '' : 's') + ' waiting to upload.' : '';
-      var state = {
-        offline: 'Offline.' + (waiting || ' Showing the last stats this phone downloaded.'),
-        denied: 'The shared stats are refusing this app right now.' + waiting,
-        busy: 'The shared stats hit their daily limit. Games are safe on this phone.' + waiting,
-        error: 'Could not sync. It will keep trying.' + waiting,
-        syncing: 'Syncing\u2026'
-      }[hub.status] || 'Up to date.';
-      box.replaceChildren(
-        h('p', h('b', state)),
-        h('p.muted', 'Players, decks and finished games upload by themselves, and every phone with Scoop shows the same stats. Anyone with the app or the stats site can see them.'),
-        h('div.row.between',
-          h('button.btn', { type: 'button', onclick: function () { hub.sync(); } }, 'Sync now'),
-          h('a.btn.btn-primary', { href: App.statsUrl(), target: '_blank', rel: 'noopener' }, 'Open full stats')));
-    }
-    draw();
-    off = App.on('hub', draw);
-    App.ui.openSheet({ title: 'Shared stats', content: box, onClose: function () { off(); } });
-  };
+  App.on('storage', renderSync);
 
   /* "Try sample data" shows only while the app is completely empty. */
   var demoBtn = document.getElementById('demo');
   function renderDemo() {
     var empty = !App.data.players.length && !App.data.decks.length && !App.data.games.length;
-    if (demoBtn) demoBtn.hidden = !empty || !!(App.hub && App.hub.connected());
+    if (demoBtn) demoBtn.hidden = !empty;
   }
   if (demoBtn) {
     demoBtn.addEventListener('click', function () {
@@ -3967,7 +3811,6 @@ html:has(#view-play:not([hidden])) .app-head { display: none; }
     });
   }
   App.on('change', renderDemo);
-  App.on('storage', renderDemo);
   renderDemo();
 
   ['play', 'roster', 'stats'].forEach(function (name) {
@@ -4039,9 +3882,7 @@ html:has(#view-play:not([hidden])) .app-head { display: none; }
       h('div.stack-sm',
         h('h3.label', 'Your data'),
         h('p.small', inStore
-          ? (App.hub
-            ? 'Players, decks and finished games are uploaded to one shared set of stats, stored online with Google Firebase. Anyone with the app or the stats site can see and change them. A copy stays on this device so it works offline. Scoop has no accounts, no ads and no tracking.'
-            : 'Everything you enter (players, decks, games) is saved on this device only. Scoop has no accounts, no ads and no tracking, and it works offline. Use Export on the Roster tab to keep a backup.')
+          ? 'Everything you enter (players, decks, games) is saved on this device only. Scoop has no accounts, no ads and no tracking, and it works offline. Use Export on the Roster tab to keep a backup.'
           : 'Players, decks and finished games are saved in this browser, and in the shared database where this page offers one. Use Export on the Roster tab to keep a backup.')),
       h('div.stack-sm',
         h('h3.label', 'Unofficial fan content'),
@@ -4055,10 +3896,8 @@ html:has(#view-play:not([hidden])) .app-head { display: none; }
   };
 
   renderSync();
+  show(location.hash.slice(1) || (App.session ? 'play' : 'play'));
   App.initCloud();
-  renderSync();
-  App.emit('storage', App.storage);
-  show(location.hash.slice(1) || 'play');
 })();
 </script>
 <script>if('serviceWorker' in navigator && /^https?:$/.test(location.protocol)){window.addEventListener('load',function(){navigator.serviceWorker.register('sw.js').catch(function(){});});}</script>
