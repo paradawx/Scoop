@@ -1682,7 +1682,11 @@ html:has(#view-play:not([hidden])) .app-head { display: none; }
   function wideScreen() { try { return window.matchMedia('(min-width: 700px)').matches; } catch (e) { return false; } }
   function buzz() { try { if (navigator.vibrate) navigator.vibrate(18); } catch (e) { /* ignore */ } }
 
+  var BUILD = 'v34b';
   function mount(root) {
+    /* a tap that starts a game must not also click whatever the new game screen puts under the finger */
+    var guardUntil = 0;
+    root.addEventListener('click', function (e) { if (Date.now() < guardUntil) { e.stopPropagation(); e.preventDefault(); } }, true);
     var mode = null;               // 'setup' | 'game'
     var setup = null;              // setup form state (lazy)
     var G = null;                  // game view refs
@@ -2038,7 +2042,7 @@ html:has(#view-play:not([hidden])) .app-head { display: none; }
 
     function buildGame(key) {
       if (mode === 'game') teardownGame();
-      mode = 'game'; gameKey = key;
+      mode = 'game'; gameKey = key; guardUntil = Date.now() + 500;
       document.documentElement.classList.add('playing');
       root.textContent = '';
       var ses = App.session, n = ses.seats.length;
@@ -2513,7 +2517,8 @@ html:has(#view-play:not([hidden])) .app-head { display: none; }
           h('button.btn.btn-lg', { type: 'button', onclick: function () { sheet.close(); optionsSheet(); } }, 'Options'),
           h('div.row.lf-hub-actions',
             h('button.btn.btn-lg.btn-ghost.lf-cancel', { type: 'button', onclick: function () { sheet.close(); cancelGame(); } }, 'Cancel game'),
-            h('button.btn.btn-lg.btn-primary', { type: 'button', onclick: function () { sheet.close(); finishGame(); } }, 'Finish game')))
+            h('button.btn.btn-lg.btn-primary', { type: 'button', onclick: function () { sheet.close(); finishGame(); } }, 'Finish game')),
+          h('p.small.muted', { style: 'text-align:center' }, 'Scoop build ' + BUILD + (gopts(ses).pass ? '' : ' \u00B7 Pass turn is OFF (Options)')))
       });
       tickTimer();
     }

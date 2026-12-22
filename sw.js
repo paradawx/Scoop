@@ -1,5 +1,5 @@
 /* Scoop service worker: cache the whole app so it works offline. Cache name changes with every build. */
-var CACHE = 'scoop-998167580d';
+var CACHE = 'scoop-22f7220e2c';
 var URLS = [
   "./",
   "commanders.json",
