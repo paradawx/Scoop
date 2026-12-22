@@ -21,7 +21,7 @@ the games it already has, matches players and decks with the same name, then sta
 
 ## Good to know
 
-- Players and decks can be added and edited in the app or on the site. Open apps and pages check for changes every
+- Players and decks can be added and edited in the app or on the site. Past games can be edited in both too. Open apps and pages check for changes every
   15 seconds.
 - The stats are public. Anyone with the app or the site can read and change them. Export a backup now and then.
 - Repeats are merged on their own: players with the same name, and decks with the same name and owner (unless their

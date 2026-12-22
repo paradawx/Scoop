@@ -144,6 +144,72 @@
     });
   }
 
+  /* ---------- the "log a game" / "edit game" form, shared by the app and the site ----------
+   * form: { date: 'YYYY-MM-DD', winner: seat index, -1 for none, null for not chosen,
+   *         seats: [{ player: id | GUEST | SAME | '', guest: name, deck: id | SAME | '' }] }
+   * SAME stands for a player or deck that is no longer on the list and stays as recorded. */
+  var GUEST = '__guest', SAME = '__same';
+  function dayOf(ms) {
+    var d = new Date(ms);
+    function p(n) { return (n < 10 ? '0' : '') + n; }
+    return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
+  }
+  function byId(list, id) { return list.find(function (x) { return x.id === id; }) || null; }
+  function gameToForm(game, data) {
+    return {
+      date: dayOf(game.at), winner: game.seats[game.winner] ? game.winner : -1,
+      seats: game.seats.map(function (s) {
+        var named = s.deckName && s.deckName !== 'No deck';
+        return {
+          player: !s.playerId ? GUEST : byId(data.players, s.playerId) ? s.playerId : SAME, guest: s.playerId ? '' : s.name || 'Guest',
+          deck: byId(data.decks, s.deckId) ? s.deckId : s.deckId || named ? SAME : ''
+        };
+      })
+    };
+  }
+  /* -> { game } or { error }. With `old`, seat i of the form is seat i of that game, and whatever the form does not
+   * ask about (life totals, commander damage, length, turn order) is kept. Seats without a player are dropped. */
+  function gameFromForm(form, data, old) {
+    var seats = [], from = [], map = {}, seen = {}, clash = '';
+    form.seats.forEach(function (f, i) {
+      var was = old && old.seats[i], p = byId(data.players, f.player), d = byId(data.decks, f.deck);
+      var id = p ? p.id : f.player === SAME ? was.playerId : null;
+      var name = p ? p.name : f.player === SAME ? was.name : f.player === GUEST ? String(f.guest || '').trim() : '';
+      if (!name) return;
+      if (id && seen[id]) clash = name;
+      if (id) seen[id] = 1;
+      var s = was ? JSON.parse(JSON.stringify(was)) : { life: null, poison: 0, cmdrTaken: {} };
+      s.playerId = id; s.name = name;
+      if (d) { s.deckId = d.id; s.deckName = d.name; }
+      else if (f.deck !== SAME && (s.deckId || s.deckName !== 'No deck')) { s.deckId = null; s.deckName = ''; }
+      map[i] = seats.length;
+      from.push(i); seats.push(s);
+    });
+    if (clash) return { error: clash + ' is in two seats.' };
+    if (seats.length < 2) return { error: 'Pick a player or enter a guest name for at least 2 seats.' };
+    if (form.winner === null) return { error: 'Choose a winner, or "No winner / draw".' };
+    if (form.winner >= 0 && map[form.winner] == null) return { error: 'The winner needs a player in their seat.' };
+    var winner = form.winner >= 0 ? map[form.winner] : -1;
+
+    var game = old ? JSON.parse(JSON.stringify(old)) : { durationMs: null, format: 'commander', startLife: 40, manual: true };
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(form.date || '');
+    if (!old || (m && form.date !== dayOf(old.at))) {
+      var t = old ? new Date(old.at) : new Date(2000, 0, 1, 12);
+      game.at = Math.min(Date.now(), m ? new Date(+m[1], m[2] - 1, +m[3], t.getHours(), t.getMinutes(), t.getSeconds()).getTime() : Date.now());
+    }
+    seats.forEach(function (s, i) {
+      if (game.manual) { s.life = i === winner ? 40 : 0; s.eliminated = i !== winner; }
+      else if (i === winner) s.eliminated = false;
+      else if (!old.seats[from[i]] || (from[i] === old.winner && winner >= 0)) s.eliminated = true;
+      var dmg = {};
+      Object.keys(s.cmdrTaken || {}).forEach(function (k) { if (map[k] != null) dmg[map[k]] = s.cmdrTaken[k]; });
+      s.cmdrTaken = dmg;
+    });
+    if (typeof game.firstSeat === 'number') game.firstSeat = map[game.firstSeat] == null ? null : map[game.firstSeat];
+    game.winner = winner; game.seats = seats;
+    return { game: game };
+  }
+
   /* ---------- server calls ---------- */
   function base() {
     return (config().host || 'https://firestore.googleapis.com') + '/v1/projects/' + config().projectId + '/databases/(default)/documents';
@@ -385,5 +451,6 @@
     return { games: games, decks: decks, players: d.players.filter(function (p) { return real[p.id] || !sample[p.id]; }) };
   }
 
-  window.ScoopHub = { Hub: Hub, configured: configured, reconcile: reconcile, dedupe: dedupe, remapSeats: remapSeats };
+  window.ScoopHub = { Hub: Hub, configured: configured, reconcile: reconcile, dedupe: dedupe, remapSeats: remapSeats,
+    GUEST: GUEST, SAME: SAME, dayOf: dayOf, gameToForm: gameToForm, gameFromForm: gameFromForm };
 })();

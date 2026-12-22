@@ -363,7 +363,7 @@
         if (g.firstSeat === i) facts.push('Went first');
         return h('div.seat', {}, h('div', {}, plink(C.keyOfSeat(s), seatName(s)), seatDeck(s) ? [' with ', s.deckId ? dlink(s.deckId, seatDeck(s)) : seatDeck(s)] : null, i === g.winner ? h('span.won', {}, 'Winner') : null),
           h('div.facts', {}, facts.map(function (f) { return h('span', {}, f); })));
-      }))];
+      })), h('div.actions.after', {}, button('Edit game', function () { gameDialog(g); }, true))];
   }
   function missing(what) { return h('section.card', {}, h('h2', {}, 'No ' + what + ' to show'), h('p.muted', {}, 'It may have been deleted, or the filters above may be hiding it.')); }
 
@@ -392,7 +392,7 @@
     }
     return Object.assign({}, r.playerIds, r.deckIds);
   }
-  /* Add or change one player or deck, save it here and send it to everyone. Returns the id it ended up with. */
+  /* Add or change one player, deck or game, save it here and send it to everyone. Returns the id it ended up with. */
   function put(kind, id, fields) {
     var list = real[kind].slice(), i = list.findIndex(function (x) { return x.id === id; });
     var item = Object.assign({}, i < 0 ? { id: uid(), createdAt: Date.now() } : list[i], fields);
@@ -504,6 +504,43 @@
         if (twin) return (ownerName(f.ownerId) || 'The list') + ' already has a deck called ' + twin.name + '.';
       }
       go('#/deck/' + encodeURIComponent(put('decks', deck && deck.id, f)));
+    });
+  }
+
+  function gameDialog(game) {
+    var f = SH.gameToForm(game, real), first = SH.gameToForm(game, real).seats, box = h('div.seats', {});
+    var day = h('input', { type: 'date', value: f.date, max: SH.dayOf(Date.now()) });
+    var size = h('select', { onchange: function () {
+      var count = Number(size.value);
+      while (f.seats.length < count) f.seats.push({ player: '', guest: '', deck: '' });
+      f.seats.length = count;
+      if (f.winner >= count) f.winner = null;
+      draw();
+    } }, [2, 3, 4, 5, 6].concat(f.seats.length > 6 ? f.seats.length : []).map(function (c) { return h('option', { value: c }, n(c, 'player')); }));
+    size.value = f.seats.length;
+    function names(list) { return list.slice().sort(function (a, b) { return a.name.localeCompare(b.name); }).map(function (x) { return h('option', { value: x.id }, x.name); }); }
+    function winner(i, label) { return h('label.pick', {}, h('input', { type: 'radio', name: 'winner', checked: f.winner === i, onchange: function () { f.winner = i; } }), label); }
+    function draw() {
+      box.replaceChildren.apply(box, f.seats.map(function (s, i) {
+        var was = first[i] || {}, old = game.seats[i];
+        var who = h('select', { 'aria-label': 'Seat ' + (i + 1) + ' player', onchange: function () { s.player = who.value; draw(); } }, h('option', { value: '' }, 'Nobody (remove this seat)'),
+          was.player === SH.SAME ? h('option', { value: SH.SAME }, seatName(old)) : null, names(real.players), h('option', { value: SH.GUEST }, 'Guest'));
+        var guest = s.player === SH.GUEST ? h('input', { type: 'text', maxlength: 40, placeholder: 'Guest name', 'aria-label': 'Seat ' + (i + 1) + ' guest name', value: s.guest, oninput: function () { s.guest = guest.value; } }) : null;
+        var mine = real.decks.filter(function (d) { return d.ownerId && d.ownerId === s.player; }), rest = real.decks.filter(function (d) { return mine.indexOf(d) < 0; });
+        var deck = h('select', { 'aria-label': 'Seat ' + (i + 1) + ' deck', onchange: function () { s.deck = deck.value; } }, h('option', { value: '' }, 'No deck'),
+          was.deck === SH.SAME ? h('option', { value: SH.SAME }, seatDeck(old) || 'Deleted deck') : null,
+          mine.length ? h('optgroup', { label: 'Their decks' }, names(mine)) : null, rest.length ? h('optgroup', { label: mine.length ? 'Other decks' : 'Decks' }, names(rest)) : null);
+        who.value = s.player; deck.value = s.deck;
+        return h('fieldset.seatform', {}, h('legend', {}, 'Seat ' + (i + 1)), who, guest, deck, winner(i, 'Winner'));
+      }).concat(winner(-1, 'No winner / draw')));
+    }
+    draw();
+    dialog('Edit game', [field('Date', day), field('Players', size), box, game.manual ? null : h('p.muted.small', {}, 'Life totals, commander damage and game length stay as they were recorded.')], 'Save', function () {
+      f.date = day.value;
+      if (!byId(real.games, game.id)) return 'This game was deleted on another phone.';
+      var r = SH.gameFromForm(f, real, game);
+      if (r.error) return r.error;
+      go('#/game/' + encodeURIComponent(put('games', game.id, r.game)));
     });
   }
 

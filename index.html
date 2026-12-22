@@ -1328,6 +1328,16 @@ html:has(#view-play:not([hidden])) .app-head { display: none; }
       App.emit('change', { kind: 'games' });
       return game;
     },
+    updateGame: function (game) {
+      var i = App.data.games.findIndex(function (g) { return g.id === game.id; });
+      if (i < 0) return false;                                  // deleted on another phone meanwhile
+      App.data.games[i] = game = clone(game);
+      tidy();
+      lsSet(KEYS.games, App.data.games);
+      cloudPutGame(game);
+      App.emit('change', { kind: 'games' });
+      return true;
+    },
     deleteGame: function (id) {
       App.data.games = App.data.games.filter(function (g) { return g.id !== id; });
       lsSet(KEYS.games, App.data.games);
@@ -3520,7 +3530,7 @@ html:has(#view-play:not([hidden])) .app-head { display: none; }
     var scroll = root.scrollTop;
     var all = App.data.games || [];
     var kids = [];
-    var logBtn = h('button.btn.btn-primary', { type: 'button', onclick: openLog }, 'Log a game');
+    var logBtn = h('button.btn.btn-primary', { type: 'button', onclick: function () { openLog(); } }, 'Log a game');
     kids.push(h('div.st-top', {}, h('h2.section-title', {}, 'Stats'), logBtn));
     if (App.hub) kids.push(h('div.row', {}, h('a.btn', { href: App.statsUrl(), target: '_blank', rel: 'noopener' }, 'Open full stats')));
 
@@ -3530,7 +3540,7 @@ html:has(#view-play:not([hidden])) .app-head { display: none; }
         h('p', {}, 'Games show up here after you finish one on the Play tab. You can also log a game you played earlier.'),
         h('div.row', { style: { justifyContent: 'center', marginTop: '12px' } },
           h('button.btn.btn-primary', { type: 'button', onclick: function () { App.show('play'); } }, 'Go to Play'),
-          h('button.btn', { type: 'button', onclick: openLog }, 'Log a past game'))));
+          h('button.btn', { type: 'button', onclick: function () { openLog(); } }, 'Log a past game'))));
       swap(kids); return;
     }
 
@@ -3739,39 +3749,39 @@ html:has(#view-play:not([hidden])) .app-head { display: none; }
         App.deleteGame(id); sheet.close(); App.ui.toast('Game deleted');
       });
     } }, 'Delete game');
+    var edit = h('button.btn.btn-primary', { type: 'button', onclick: function () { sheet.close(); openLog(id); } }, 'Edit game');
     var dur = App.ui.fmtDuration(g.durationMs);
     sheet = App.ui.openSheet({ title: w < 0 ? 'No winner' : 'Game', content: h('div.stack', {},
       h('div.muted', {}, App.ui.fmtDate(g.at) + (dur ? ' \u00b7 ' + dur : '') + (g.manual ? ' \u00b7 logged by hand' : '')),
-      cards, del) });
+      cards, h('div.row.between', {}, del, edit)) });
   }
 
-  /* ---------------- log a past game ---------------- */
-  function todayStr() {
-    var d = new Date();
-    function p(n) { return (n < 10 ? '0' : '') + n; }
-    return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
-  }
-
-  function openLog() {
+  /* ---------------- log a past game, or edit one (editId) ---------------- */
+  function openLog(editId) {
+    var SH = window.ScoopHub, today = SH.dayOf(Date.now());
+    var old = editId ? App.data.games.find(function (g) { return g.id === editId; }) : null;
+    if (editId && !old) return;
     var players = App.data.players || [];
-    if (!players.length) {
+    if (!players.length && !old) {
       var s0;
       s0 = App.ui.openSheet({ title: 'Log a game', content: h('div.stack', {},
         h('p.muted', {}, 'There are no players yet. Add the people in your pod on the Roster tab first.'),
         h('button.btn.btn-primary', { type: 'button', onclick: function () { s0.close(); App.show('roster'); } }, 'Go to Roster')) });
       return;
     }
-    var st = { date: todayStr(), n: 4, winner: null, seats: [] };
-    for (var i = 0; i < 6; i++) st.seats.push({ player: '', guest: '', deck: '' });
+    var st = old ? SH.gameToForm(old, App.data) : { date: today, winner: null, seats: [] };
+    st.n = old ? st.seats.length : 4;
+    var kept = st.seats.map(function (s) { return s.deck === SH.SAME; });   // decks since deleted
+    while (st.seats.length < 6) st.seats.push({ player: '', guest: '', deck: '' });
     var seatsBox = h('div.stack', {});
     var err = h('div.st-err', { role: 'alert' });
     var sheet;
 
-    function deckOptions(pid) {
+    function deckOptions(pid, i) {
       var decks = (App.data.decks || []).slice();
       var mine = decks.filter(function (d) { return pid && d.ownerId === pid; });
       var rest = decks.filter(function (d) { return !(pid && d.ownerId === pid); });
-      var opts = [h('option', { value: '' }, 'No deck')];
+      var opts = [h('option', { value: '' }, 'No deck'), kept[i] ? h('option', { value: SH.SAME }, seatDeck(old.seats[i]) || 'Deleted deck') : null];
       function opt(d) { return h('option', { value: d.id }, d.name + (d.commander ? ' \u2013 ' + d.commander : '')); }
       if (mine.length) opts.push(h('optgroup', { label: 'Their decks' }, mine.map(opt)));
       if (rest.length) opts.push(h('optgroup', { label: mine.length ? 'Other decks' : 'Decks' }, rest.map(opt)));
@@ -3781,17 +3791,18 @@ html:has(#view-play:not([hidden])) .app-head { display: none; }
     function drawSeats() {
       while (seatsBox.firstChild) seatsBox.removeChild(seatsBox.firstChild);
       for (var i = 0; i < st.n; i++) (function (i) {
-        var s = st.seats[i];
+        var s = st.seats[i], was = old && old.seats[i];
         var pSel = h('select.input', { 'aria-label': 'Seat ' + (i + 1) + ' player', onchange: function () {
           s.player = pSel.value;
           var dk = App.deck(s.deck);
-          if (dk && s.player && s.player !== '__guest' && dk.ownerId !== s.player) s.deck = '';
+          if (!old && dk && s.player && s.player !== '__guest' && dk.ownerId !== s.player) s.deck = '';
           drawSeats();
-        } }, h('option', { value: '' }, 'Choose player'),
+        } }, h('option', { value: '' }, old ? 'Nobody (remove this seat)' : 'Choose player'),
+          was && was.playerId && !App.player(was.playerId) ? h('option', { value: SH.SAME }, seatPlayer(was)) : null,
           (App.data.players || []).map(function (p) { return h('option', { value: p.id, selected: s.player === p.id }, p.name); }),
           h('option', { value: '__guest', selected: s.player === '__guest' }, 'Guest'));
         pSel.value = s.player;
-        var dSel = h('select.input', { 'aria-label': 'Seat ' + (i + 1) + ' deck', onchange: function () { s.deck = dSel.value; } }, deckOptions(s.player));
+        var dSel = h('select.input', { 'aria-label': 'Seat ' + (i + 1) + ' deck', onchange: function () { s.deck = dSel.value; } }, deckOptions(s.player, i));
         dSel.value = s.deck;
         if (dSel.value !== s.deck) { dSel.value = ''; s.deck = ''; }
         var guest = s.player === '__guest' ? h('input.input', { type: 'text', maxlength: '40', placeholder: 'Guest name', 'aria-label': 'Seat ' + (i + 1) + ' guest name', value: s.guest, oninput: function (e) { s.guest = e.target.value; } }) : null;
@@ -3801,61 +3812,34 @@ html:has(#view-play:not([hidden])) .app-head { display: none; }
       seatsBox.appendChild(h('label.st-win-radio', {}, h('input', { type: 'radio', name: 'st-winner', value: '-1', checked: st.winner === -1, onchange: function () { st.winner = -1; } }), 'No winner / draw'));
     }
 
-    var dateIn = h('input.input', { type: 'date', value: st.date, max: todayStr(), onchange: function (e) { st.date = e.target.value; } });
+    var dateIn = h('input.input', { type: 'date', value: st.date, max: today, onchange: function (e) { st.date = e.target.value; } });
     var nSel = h('select.input', { 'aria-label': 'Number of players', onchange: function () {
       st.n = Number(nSel.value);
       if (typeof st.winner === 'number' && st.winner >= st.n) st.winner = null;
       drawSeats();
-    } }, [2, 3, 4, 5, 6].map(function (n) { return h('option', { value: String(n) }, n + ' players'); }));
+    } }, [2, 3, 4, 5, 6].concat(st.n > 6 ? st.n : []).map(function (n) { return h('option', { value: String(n) }, n + ' players'); }));
     nSel.value = String(st.n);
 
     function save() {
       err.textContent = '';
-      var used = [], map = {}, seen = {};
-      for (var i = 0; i < st.n; i++) {
-        var s = st.seats[i], name = '', pid = null;
-        if (s.player && s.player !== '__guest') { var p = App.player(s.player); if (p) { pid = p.id; name = p.name; } }
-        else if (s.player === '__guest') name = String(s.guest || '').trim();
-        if (!name) continue;
-        if (pid) {
-          if (seen[pid]) { err.textContent = name + ' is in two seats.'; return false; }
-          seen[pid] = 1;
-        }
-        map[i] = used.length;
-        var dk = s.deck ? App.deck(s.deck) : null;
-        used.push({ playerId: pid, name: name, deckId: dk ? dk.id : null, deckName: dk ? dk.name : '' });
-      }
-      if (used.length < 2) { err.textContent = 'Pick a player or enter a guest name for at least 2 seats.'; return false; }
-      if (st.winner === null) { err.textContent = 'Choose a winner, or "No winner / draw".'; return false; }
-      var winner = -1;
-      if (st.winner >= 0) {
-        if (map[st.winner] == null) { err.textContent = 'The winner needs a player in their seat.'; return false; }
-        winner = map[st.winner];
-      }
-      var at;
-      var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(st.date || '');
-      at = m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 12, 0, 0).getTime() : Date.now();
-      if (at > Date.now()) at = Date.now();
-      used.forEach(function (u, idx) {
-        u.life = idx === winner ? 40 : 0;
-        u.poison = 0;
-        u.eliminated = idx !== winner;
-        u.cmdrTaken = {};
-      });
-      App.recordGame({ at: at, durationMs: null, format: 'commander', startLife: 40, winner: winner, seats: used, manual: true });
+      var r = SH.gameFromForm({ date: st.date, winner: st.winner, seats: st.seats.slice(0, st.n) }, App.data, old);
+      if (r.error) { err.textContent = r.error; return false; }
+      if (!old) App.recordGame(r.game);
+      else if (!App.updateGame(r.game)) { err.textContent = 'This game was deleted on another phone.'; return false; }
       sheet.close();
-      App.ui.toast('Game logged');
+      App.ui.toast(old ? 'Game updated' : 'Game logged');
       return true;
     }
 
-    var saveBtn = h('button.btn.btn-primary', { type: 'button', 'data-st': 'save', onclick: save }, 'Save game');
+    var saveBtn = h('button.btn.btn-primary', { type: 'button', 'data-st': 'save', onclick: save }, old ? 'Save changes' : 'Save game');
     var content = h('div.stack', {},
       h('div.field', {}, h('label', {}, 'Date'), dateIn),
       h('div.field', {}, h('label', {}, 'Players'), nSel),
-      seatsBox, err,
+      seatsBox,
+      old && !old.manual ? h('p.small.muted', {}, 'Life totals, commander damage and game length stay as they were recorded.') : null, err,
       h('div.row.end', {}, h('button.btn', { type: 'button', onclick: function () { sheet.close(); } }, 'Cancel'), saveBtn));
     drawSeats();
-    sheet = App.ui.openSheet({ title: 'Log a game', content: content });
+    sheet = App.ui.openSheet({ title: old ? 'Edit game' : 'Log a game', content: content });
     return sheet;
   }
 
